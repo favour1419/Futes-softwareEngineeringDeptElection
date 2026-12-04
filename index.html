@@ -567,8 +567,8 @@
     <ol class="steps"><li>Enter your matric number.</li><li>Choose one candidate for each post.</li><li>Review and submit your vote.</li></ol>
     <label for="matric">Enter your matric number to receive your ballot</label>
     <input type="text" id="matric" autocomplete="off" autocapitalize="characters" placeholder="Matric number">
-    <label for="vname">Your full name, as registered in the department</label>
-    <input type="text" id="vname" autocomplete="off" placeholder="Surname and first name">
+    <label for="vname">Enter your first name and surname (middle name not required)</label>
+    <input type="text" id="vname" autocomplete="off" placeholder="First name and surname">
     <button class="btn full" onclick="login()">Continue</button><div class="msg">${esc(msg)}</div></div>`;
     }
     async function login() {

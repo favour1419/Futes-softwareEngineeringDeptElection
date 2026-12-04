@@ -16,7 +16,7 @@ You need three files: `index.html`, `setup.sql`, and this guide.
 1. Open **SQL Editor**, then **New query**.
 2. Open `setup.sql`, copy everything, paste it in, and press **Run**.
 3. You should see "Success". If you see a red error, send me the exact message.
-   To update an existing portal, run the updated `setup.sql` the same way. This enables committee members to correct voter details after voting opens.
+   For an existing portal, run the updated `update_voter_details` and `check_voter` function definitions from `setup.sql` in the SQL Editor. The first enables voter corrections after voting opens; the second allows voters to enter their first name and surname without a middle name. Publish the updated `index.html` to apply the matching form text.
 
 ## 4. Create the two committee accounts
 Do this with the HOD and the governor present, so each types their own password.

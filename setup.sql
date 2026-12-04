@@ -110,12 +110,29 @@ create policy "admins write log" on log for insert with check (is_admin());     
 
 -- 4. WHAT STUDENTS ARE ALLOWED TO DO (only these three actions)
 create or replace function check_voter(m text, n text default '') returns text language plpgsql security definer set search_path = public as $$
-declare v voters%rowtype;
+declare
+  v voters%rowtype;
+  registered_names text[];
+  entered_names text[];
 begin
   select * into v from voters where upper(matric) = upper(trim(m));
   if not found then return 'unknown'; end if;
-  if v.name is not null and btrim(v.name) <> '' and btrim(n) <> ''
-     and upper(btrim(v.name)) <> upper(btrim(n)) then return 'unknown'; end if;
+  if v.name is not null and btrim(v.name) <> '' and btrim(n) <> '' then
+    registered_names := regexp_split_to_array(lower(btrim(v.name)), '\s+');
+    entered_names := regexp_split_to_array(lower(btrim(n)), '\s+');
+    if registered_names <> entered_names
+       and not (
+         array_length(entered_names, 1) = 2
+         and array_length(registered_names, 1) >= 2
+         and (
+           (entered_names[1] = registered_names[1]
+             and entered_names[2] = registered_names[array_length(registered_names, 1)])
+           or
+           (entered_names[2] = registered_names[1]
+             and entered_names[1] = registered_names[array_length(registered_names, 1)])
+         )
+       ) then return 'unknown'; end if;
+  end if;
   if v.voted then return 'voted'; end if;
   if not voting_open() then return 'closed'; end if;
   return 'ok';
