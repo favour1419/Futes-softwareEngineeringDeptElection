@@ -123,14 +123,9 @@ begin
     if registered_names <> entered_names
        and not (
          array_length(entered_names, 1) = 2
-         and array_length(registered_names, 1) >= 2
-         and (
-           (entered_names[1] = registered_names[1]
-             and entered_names[2] = registered_names[array_length(registered_names, 1)])
-           or
-           (entered_names[2] = registered_names[1]
-             and entered_names[1] = registered_names[array_length(registered_names, 1)])
-         )
+         and entered_names[1] <> entered_names[2]
+         and entered_names[1] = any(registered_names)
+         and entered_names[2] = any(registered_names)
        ) then return 'unknown'; end if;
   end if;
   if v.voted then return 'voted'; end if;
