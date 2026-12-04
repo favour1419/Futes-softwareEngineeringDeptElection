@@ -61,6 +61,10 @@
       padding: 0 18px
     }
 
+    .wrap.wide {
+      max-width: 1120px
+    }
+
     /* ===== 2. HEADER ===== */
     header {
       background: var(--accent);
@@ -324,7 +328,7 @@
     #cards img {
       display: block;
       width: 100%;
-      max-width: 480px;
+      max-width: 100%;
       height: auto
     }
 
@@ -381,6 +385,32 @@
       gap: 10px;
       padding: 8px 0;
       border-bottom: 1px solid var(--line)
+    }
+
+    .voter-edit {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding: 8px 0 16px;
+      border-bottom: 1px solid var(--line)
+    }
+
+    .voter-edit label {
+      margin: 4px 0
+    }
+
+    .voter-edit .actions {
+      grid-column: 1 / -1
+    }
+
+    @media (max-width: 520px) {
+      .voter-edit {
+        grid-template-columns: 1fr
+      }
+
+      .voter-edit .actions {
+        grid-column: auto
+      }
     }
 
     .bar {
@@ -491,7 +521,7 @@
        ============================================================ */
     let S = {}, posts = [], cands = [], user = null, isAdmin = false, locked = false;
     let view = 'home', tab = 'settings', voter = '', voterName = '', picks = {}, msg = '', ok = false, photo = '', logoNew = null;
-    let editingPostId = null, editingCandId = null, editingCandPhoto = null;
+    let editingPostId = null, editingCandId = null, editingCandPhoto = null, editingVoterMatric = null;
     let res = [], voterRows = [], logRows = [], nVotes = 0;
 
     function go(v) { view = v; msg = ''; voter = ''; picks = {}; if (v === 'results') loadResults(); render(); window.scrollTo(0, 0); }
@@ -666,7 +696,11 @@
     <label>Or upload a CSV file</label><input type="file" accept=".csv,.txt" ${dis()} onchange="readCSV(this)">
     <button class="btn" ${dis()} onclick="addVoters()">Add to voter list</button>
     <button class="btn alt" ${dis()} onclick="clearVoters()">Clear voter list</button>${m}
-    ${voterRows.map(v => `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span></div>`).join('')}</div>`;
+    ${voterRows.map((v, i) => editingVoterMatric === v.matric ? `<div class="voter-edit">
+      <label>Matric number<input type="text" id="edit-voter-matric" value="${esc(v.matric)}"></label>
+      <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
+      <div class="actions"><button class="btn small" onclick="saveVoter()">Save</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
+    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" ${dis()} onclick="beginVoterEdit(${i})">Edit</button></span></div>`).join('')}</div>`;
       if (tab === 'control') return `<div class="paper"><h2>Election controls</h2>
     <p>Voting is <span class="status ${votingOpen() ? 'open' : 'closed'}">${votingOpen() ? 'open' : 'closed'}</span> · Turnout ${voterRows.filter(v => v.voted).length} of ${voterRows.length}</p>
     <button class="btn" onclick="upd({open:${!S.open}},'${S.open ? 'Closed' : 'Opened'} voting')">${S.open ? (votingOpen() ? 'Close voting' : 'Disable voting') : 'Open voting'}</button>
@@ -728,6 +762,25 @@
       if (!err && noName.length) err = (await sb.from('voters').upsert(noName, { onConflict: 'matric', ignoreDuplicates: true })).error;
       if (err) { msg = 'Not saved: ' + err.message; ok = false; return render(); }
       await logAct('Added ' + rows.length + ' voters (' + withName.length + ' with names)'); msg = 'Saved.'; ok = true; await refresh();
+    }
+    function beginVoterEdit(index) {
+      if (locked) return;
+      editingVoterMatric = voterRows[index].matric;
+      render();
+    }
+    function cancelVoterEdit() {
+      editingVoterMatric = null;
+      render();
+    }
+    async function saveVoter() {
+      if (locked) { msg = 'Voter details can only be changed before voting starts.'; ok = false; return render(); }
+      const matric = $('edit-voter-matric').value.trim(), name = $('edit-voter-name').value.trim();
+      if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
+      const originalMatric = editingVoterMatric;
+      if (await act(sb.from('voters').update({ matric, name }).eq('matric', originalMatric), 'Updated voter details')) {
+        editingVoterMatric = null;
+        render();
+      }
     }
     const clearVoters = () => confirm('Delete the whole voter list?') && act(sb.from('voters').delete().neq('matric', ''), 'Cleared the voter list');
     const resetElection = () => confirm('This deletes every vote and lets all voters vote again. Continue?') && act(sb.rpc('reset_election'), 'Cleared all votes and reset voters');
@@ -971,6 +1024,7 @@
 
     function render() {
       document.documentElement.style.setProperty('--accent', S.color || '#1b365d');
+      $('app').classList.toggle('wide', view === 'results');
       $('school').textContent = S.school || ''; $('dept').textContent = S.dept || '';
       const lg = $('logo'); lg.hidden = !S.logo; if (S.logo) lg.src = S.logo;
       document.title = (S.title || 'Election') + ' | ' + (S.school || '');
