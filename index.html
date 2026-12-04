@@ -40,7 +40,10 @@
       margin: 0;
       background: var(--bg);
       color: var(--ink);
-      font: 17px/1.55 "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif
+      font: 17px/1.55 "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column
     }
 
     h1,
@@ -117,6 +120,7 @@
 
     /* ===== 3. CARDS, FORMS, BUTTONS ===== */
     main {
+      flex: 1;
       padding: 20px 0 40px
     }
 
@@ -391,6 +395,31 @@
       background: var(--accent)
     }
 
+    .result-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      border: 0;
+      padding: 0
+    }
+
+    .result-count {
+      flex: none;
+      min-width: 52px;
+      padding: 2px 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 21px;
+      line-height: 1.4;
+      text-align: center
+    }
+
+    .result-row>span {
+      min-width: 0;
+      overflow-wrap: anywhere
+    }
+
     .lock {
       padding: 10px 12px;
       border: 1px solid var(--bad);
@@ -400,7 +429,10 @@
     }
 
     footer {
-      padding: 10px 0 30px;
+      padding: 14px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 14px;
       text-align: center
     }
   </style>
@@ -424,6 +456,7 @@
       <p class="note">Loading…</p>
     </div>
   </main>
+  <footer>Powered by Fodex Digital</footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script>
@@ -564,7 +597,7 @@
       const blocks = posts.map(p => {
         const rows = cands.filter(c => c.post_id === p.id).map(c => ({ name: c.name, n: Number((res.find(r => r.candidate_id === c.id) || {}).n || 0) })).sort((a, b) => b.n - a.n);
         const tot = rows.reduce((a, r) => a + r.n, 0);
-        return `<section class="post"><h3>${esc(p.name)}</h3>${rows.map((r, i) => `<div style="margin:10px 0"><div class="row" style="border:0;padding:0"><span>${i === 0 && r.n ? '<b>' + esc(r.name) + '</b>' : esc(r.name)}</span><b>${r.n}</b></div><div class="bar"><i style="width:${tot ? r.n / tot * 100 : 0}%"></i></div></div>`).join('')}</section>`;
+        return `<section class="post"><h3>${esc(p.name)}</h3>${rows.map((r, i) => `<div style="margin:10px 0"><div class="result-row"><span>${i === 0 && r.n ? '<b>' + esc(r.name) + '</b>' : esc(r.name)}</span><b class="result-count">${r.n}</b></div><div class="bar"><i style="width:${tot ? r.n / tot * 100 : 0}%"></i></div></div>`).join('')}</section>`;
       }).join('');
       return `<div class="paper"><h2>Results</h2><p class="note">${S.released ? 'Official results.' : 'Visible to the committee only until released.'}</p>${winnersView()}${blocks}</div>`;
     }
@@ -769,7 +802,7 @@
       do { x.font = 'bold ' + size + 'px ' + face; size -= 2; } while (x.measureText(text).width > max && size > 24);
     }
     function drawPhoto(x, img, c, px, py, pw, ph, size) {   // candidate photo, or initials if none
-      if (img) { x.fillStyle = '#e9edf3'; x.fillRect(px, py, pw, ph); drawContain(x, img, px, py, pw, ph); }
+      if (img) { x.fillStyle = '#e9edf3'; x.fillRect(px, py, pw, ph); drawCover(x, img, px, py, pw, ph); }
       else { x.fillStyle = '#e9edf3'; x.fillRect(px, py, pw, ph); x.fillStyle = S.color; x.textAlign = 'center'; x.font = 'bold ' + size + 'px Georgia,serif'; x.fillText(c.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase(), px + pw / 2, py + ph / 2 + size / 3); }
       x.strokeStyle = S.color; x.lineWidth = 3; x.strokeRect(px, py, pw, ph);
     }
@@ -777,10 +810,14 @@
     const FONT = 'Oswald,"Arial Narrow",Impact,sans-serif', GOLD = '#c9a24b';
     const when = () => new Date(S.declared_at || Date.now()).toLocaleDateString([], { dateStyle: 'long' });
     async function flyerFont() { try { await Promise.all([document.fonts.load('700 100px Oswald'), document.fonts.load('500 40px Oswald')]); } catch (e) { } }
-    function drawContain(x, img, px, py, pw, ph) {
-      const scale = Math.min(pw / img.width, ph / img.height);
-      const width = img.width * scale, height = img.height * scale;
-      x.drawImage(img, px + (pw - width) / 2, py + (ph - height) / 2, width, height);
+    function drawCover(x, img, px, py, pw, ph) {
+      const scale = Math.max(pw / img.width, ph / img.height);
+      const sw = pw / scale, sh = ph / scale;
+      const sx = (img.width - sw) / 2, sy = (img.height - sh) / 2;
+      x.save();
+      x.beginPath(); x.rect(px, py, pw, ph); x.clip();
+      x.drawImage(img, sx, sy, sw, sh, px, py, pw, ph);
+      x.restore();
     }
     function flyerBg(x, W, H) {                           // background, arcs and colour strips
       const a = S.color;
@@ -799,13 +836,16 @@
       x.textAlign = 'left'; x.fillStyle = s.color; x.font = 'bold 20px sans-serif'; x.letterSpacing = '3px'; x.fillText(s.school.toUpperCase(), tx, y0 + 40); x.letterSpacing = '0px';
       fitText(x, s.dept, 26, w - (tx - x0) - 30, FONT); x.fillText(s.dept, tx, y0 + 72);
     }
-    function wrap(x, text, max, y, lh) {                  // writes a sentence over several lines
-      let line = '', i = 0;
-      for (const w of text.split(' ')) {
-        const t = line ? line + ' ' + w : w;
-        if (x.measureText(t).width > max && line) { x.fillText(line, 590, y + i * lh); line = w; i++; } else line = t;
+    function wrapLines(x, text, max) {
+      const lines = [];
+      let line = '';
+      for (const word of text.split(/\s+/)) {
+        const next = line ? line + ' ' + word : word;
+        if (line && x.measureText(next).width > max) { lines.push(line); line = word; }
+        else line = next;
       }
-      x.fillText(line, 590, y + i * lh);
+      if (line) lines.push(line);
+      return lines;
     }
 
     /* ----- one flyer for one winner (square, 1080 x 1080) ----- */
@@ -823,39 +863,82 @@
       const parts = c.name.trim().split(/\s+/), first = parts[0].toUpperCase(), rest = parts.slice(1).join(' ').toUpperCase();
       x.textAlign = 'left'; x.fillStyle = s.color; fitText(x, first, 190, 440, FONT); x.fillText(first, 590, 340);
       if (rest) { x.fillStyle = '#1c1c1c'; x.letterSpacing = '5px'; fitText(x, rest, 56, 440, FONT); x.fillText(rest, 590, 410); x.letterSpacing = '0px'; }
-      x.fillStyle = s.color; x.fillRect(590, 450, 440, 84);                       // banner
-      x.fillStyle = 'rgba(255,255,255,.55)'; x.fillRect(606, 472, 5, 40); x.fillRect(1009, 472, 5, 40);
       x.fillStyle = '#fff'; x.textAlign = 'center'; const year = new Date(s.declared_at || Date.now()).getFullYear();
-      fitText(x, p.name.toUpperCase() + ' ' + year, 44, 370, FONT); x.fillText(p.name.toUpperCase() + ' ' + year, 810, 507);
-      x.textAlign = 'left'; x.fillStyle = s.color; x.font = 'bold 26px sans-serif'; x.fillText('Votes received: ' + votes + ' of ' + totalVotes, 590, 575, 440);
-      x.textAlign = 'left'; x.fillStyle = '#3a3a3a'; x.font = '32px sans-serif'; wrap(x, s.flyer_line ?? 'Congratulations to our newly elected leader', 440, 600, 44);
-      x.fillStyle = GOLD; x.fillRect(590, 700, 200, 5);
-      x.textAlign = 'center'; x.fillStyle = s.color; x.font = 'bold 40px ' + FONT; x.letterSpacing = '4px'; x.fillText(s.title.toUpperCase(), W / 2, 900); x.letterSpacing = '0px';
-      x.fillStyle = '#6a665d'; x.font = '28px sans-serif'; x.fillText('Declared ' + when(), W / 2, 950);
+      const postLabel = p.name.toUpperCase() + ' ' + year;
+      let postFontSize = 34, postLines;
+      do {
+        x.font = 'bold ' + postFontSize + 'px ' + FONT;
+        postLines = wrapLines(x, postLabel, 370);
+        if (postLines.length > 2) postFontSize -= 2;
+      } while (postLines.length > 2 && postFontSize > 18);
+      const bannerHeight = Math.max(84, 36 + postLines.length * 30);
+      x.fillStyle = s.color; x.fillRect(590, 450, 440, bannerHeight);
+      x.fillStyle = 'rgba(255,255,255,.55)';
+      x.fillRect(606, 472, 5, Math.min(40, bannerHeight - 24));
+      x.fillRect(1009, 472, 5, Math.min(40, bannerHeight - 24));
+      x.font = 'bold ' + postFontSize + 'px ' + FONT;
+      const postStartY = 450 + bannerHeight / 2 - (postLines.length - 1) * 15 + 15;
+      postLines.forEach((line, i) => x.fillText(line, 810, postStartY + i * 30, 370));
+      const voteLabelY = 450 + bannerHeight + 40;
+      const voteCountY = voteLabelY + 55;
+      const messageY = voteCountY + 60;
+      x.textAlign = 'left'; x.fillStyle = s.color; x.font = 'bold 24px sans-serif'; x.fillText('VOTES RECEIVED', 590, voteLabelY);
+      x.font = 'bold 48px ' + FONT; x.fillText(votes + ' / ' + totalVotes, 590, voteCountY, 440);
+      x.fillStyle = '#3a3a3a';
+      let messageFontSize = 28, messageLines;
+      do {
+        x.font = messageFontSize + 'px sans-serif';
+        messageLines = wrapLines(x, s.flyer_line ?? 'Congratulations to our newly elected leader', 440);
+        if (messageLines.length > 4) messageFontSize -= 2;
+      } while (messageLines.length > 4 && messageFontSize > 18);
+      x.font = messageFontSize + 'px sans-serif';
+      messageLines.forEach((line, i) => x.fillText(line, 590, messageY + i * 32, 440));
+      const dividerY = Math.max(840, messageY + messageLines.length * 32 + 24);
+      x.fillStyle = GOLD; x.fillRect(590, dividerY, 200, 5);
+      x.textAlign = 'center'; x.fillStyle = s.color; x.font = 'bold 40px ' + FONT; x.letterSpacing = '4px'; x.fillText(s.title.toUpperCase(), W / 2, dividerY + 60); x.letterSpacing = '0px';
+      x.fillStyle = '#6a665d'; x.font = '28px sans-serif'; x.fillText('Declared ' + when(), W / 2, dividerY + 110);
       return k.toDataURL('image/png');
     }
     /* ----- one flyer listing every winner ----- */
     async function summaryCard(list) {
       await flyerFont();
       const s = S, W = 1080;
-      const rowHeights = list.map(w => Math.max(190, 145 + Math.max(1, w.top.length) * 26));
-      const H = 500 + rowHeights.reduce((sum, height) => sum + height, 0) + 60, k = document.createElement('canvas'); k.width = W; k.height = H;
+      const k = document.createElement('canvas'), measure = k.getContext('2d');
+      const entries = list.map(w => {
+        measure.font = 'bold 25px sans-serif';
+        const postLines = wrapLines(measure, w.p.name.toUpperCase(), W - 280);
+        measure.font = 'bold 40px ' + FONT;
+        const winnerLines = wrapLines(measure, w.name.toUpperCase(), W - 280);
+        measure.font = 'bold 25px sans-serif';
+        const countLines = w.top.length
+          ? w.top.flatMap(r => wrapLines(measure, r.c.name + ': ' + r.n + ' votes', W - 280))
+          : ['No votes recorded'];
+        const totalY = 54 + postLines.length * 32 + winnerLines.length * 44 + 4;
+        const height = Math.max(190, totalY + 38 + countLines.length * 32 + 20);
+        return { w, postLines, winnerLines, countLines, height };
+      });
+      const H = 500 + entries.reduce((sum, entry) => sum + entry.height, 0) + 60;
+      k.width = W; k.height = H;
       const x = k.getContext('2d'); flyerBg(x, W, H); pill(x, W, await loadImg(s.logo));
       x.textAlign = 'left'; x.fillStyle = s.color; fitText(x, 'ELECTION RESULTS', 130, W - 120, FONT); x.fillText('ELECTION RESULTS', 60, 290);
       x.fillStyle = '#6a665d'; x.font = '30px sans-serif'; x.fillText(s.title + '  |  ' + when(), 60, 345);
       x.fillStyle = GOLD; x.fillRect(60, 372, 200, 5);
       let y = 410;
-      for (let i = 0; i < list.length; i++) {
-        const w = list[i];
+      for (const entry of entries) {
+        const { w, postLines, winnerLines, countLines, height } = entry;
         x.strokeStyle = '#d9d3c5'; x.lineWidth = 2; x.beginPath(); x.moveTo(60, y); x.lineTo(W - 60, y); x.stroke();
         if (w.c) { drawPhoto(x, await loadImg(w.c.photo), w.c, 60, y + 16, 110, 132, 44); }
-        x.textAlign = 'left'; x.fillStyle = s.color; x.font = 'bold 26px sans-serif'; x.letterSpacing = '3px'; x.fillText(w.p.name.toUpperCase(), 200, y + 58); x.letterSpacing = '0px';
-        x.fillStyle = '#1c1c1c'; fitText(x, w.name.toUpperCase(), 40, W - 280, FONT); x.fillText(w.name.toUpperCase(), 200, y + 98);
-        x.fillStyle = '#6a665d'; x.font = '20px sans-serif'; x.fillText('Total votes for this post: ' + w.totalVotes, 200, y + 128);
-        const countLines = w.top.length ? w.top.map(r => r.c.name + ': ' + r.n + ' votes') : ['No votes recorded'];
-        x.fillStyle = '#1c1c1c'; x.font = '20px sans-serif';
-        countLines.forEach((line, index) => x.fillText(line, 200, y + 160 + index * 26, W - 260));
-        y += rowHeights[i];
+        x.textAlign = 'left'; x.fillStyle = s.color; x.font = 'bold 25px sans-serif';
+        postLines.forEach((line, index) => x.fillText(line, 200, y + 42 + index * 32, W - 280));
+        x.fillStyle = '#1c1c1c'; x.font = 'bold 40px ' + FONT;
+        const winnerY = y + 54 + postLines.length * 32;
+        winnerLines.forEach((line, index) => x.fillText(line, 200, winnerY + index * 44, W - 280));
+        const totalY = winnerY + winnerLines.length * 44 + 4;
+        x.fillStyle = s.color; x.font = 'bold 27px sans-serif';
+        x.fillText('TOTAL VOTES FOR THIS POST: ' + w.totalVotes, 200, totalY, W - 280);
+        x.fillStyle = '#1c1c1c'; x.font = 'bold 25px sans-serif';
+        countLines.forEach((line, index) => x.fillText(line, 200, totalY + 38 + index * 32, W - 280));
+        y += height;
       }
       return k.toDataURL('image/png');
     }
