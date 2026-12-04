@@ -91,6 +91,14 @@ create policy "admins read voters" on voters for select using (is_admin());
 drop policy if exists "admins edit voters before voting" on voters;
 create policy "admins edit voters before voting" on voters for all using (is_admin() and not voting_started()) with check (is_admin() and not voting_started());
 
+create or replace function update_voter_details(old_matric text, new_matric text, new_name text) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Not allowed'; end if;
+  if new_matric is null or btrim(new_matric) = '' then raise exception 'Matric number is required'; end if;
+  update voters set matric = btrim(new_matric), name = btrim(new_name) where matric = old_matric;
+  if not found then raise exception 'Voter not found'; end if;
+end $$;
+
 drop policy if exists "admins read votes" on votes;
 create policy "admins read votes" on votes for select using (is_admin());      -- students can never read votes
 drop policy if exists "admins see own admin row" on admins;

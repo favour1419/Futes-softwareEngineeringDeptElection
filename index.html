@@ -690,7 +690,8 @@
       <div class="photo-edit">${c.photo ? `<img class="pic" src="${c.photo}" alt="Current candidate photo">` : `<div class="pic">${esc(initials(c.name))}</div>`}<label>Replace photo (optional)<input type="file" accept="image/*" onchange="readImg(this,600,720,true,d=>editingCandPhoto=d)"><span class="note">Current photo stays unless you choose a replacement.</span></label></div>
       <div><button class="btn small" ${dis()} onclick="saveCand('${c.id}')">Save</button> <button class="btn alt small" onclick="cancelCandEdit()">Cancel</button></div>
     </div>` : ''}`).join('')).join('')}</div>`;
-      if (tab === 'voters') return `<div class="paper"><h2>Voter list</h2>${lockNote()}
+      if (tab === 'voters') return `<div class="paper"><h2>Voter list</h2>
+    <p class="note">You can correct voter details at any time. Adding or removing voters is disabled once voting opens or votes are cast; corrections do not change whether a voter has voted.</p>
     <p class="note">${voterRows.length} registered, ${voterRows.filter(v => v.voted).length} voted.</p>
     <label>Paste one voter per line: matric number, then full name (the name is optional)</label><textarea id="v-text" ${dis()}></textarea>
     <label>Or upload a CSV file</label><input type="file" accept=".csv,.txt" ${dis()} onchange="readCSV(this)">
@@ -700,7 +701,7 @@
       <label>Matric number<input type="text" id="edit-voter-matric" value="${esc(v.matric)}"></label>
       <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
-    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" ${dis()} onclick="beginVoterEdit(${i})">Edit</button></span></div>`).join('')}</div>`;
+    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit</button></span></div>`).join('')}</div>`;
       if (tab === 'control') return `<div class="paper"><h2>Election controls</h2>
     <p>Voting is <span class="status ${votingOpen() ? 'open' : 'closed'}">${votingOpen() ? 'open' : 'closed'}</span> · Turnout ${voterRows.filter(v => v.voted).length} of ${voterRows.length}</p>
     <button class="btn" onclick="upd({open:${!S.open}},'${S.open ? 'Closed' : 'Opened'} voting')">${S.open ? (votingOpen() ? 'Close voting' : 'Disable voting') : 'Open voting'}</button>
@@ -764,7 +765,6 @@
       await logAct('Added ' + rows.length + ' voters (' + withName.length + ' with names)'); msg = 'Saved.'; ok = true; await refresh();
     }
     function beginVoterEdit(index) {
-      if (locked) return;
       editingVoterMatric = voterRows[index].matric;
       render();
     }
@@ -773,11 +773,10 @@
       render();
     }
     async function saveVoter() {
-      if (locked) { msg = 'Voter details can only be changed before voting starts.'; ok = false; return render(); }
       const matric = $('edit-voter-matric').value.trim(), name = $('edit-voter-name').value.trim();
       if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
       const originalMatric = editingVoterMatric;
-      if (await act(sb.from('voters').update({ matric, name }).eq('matric', originalMatric), 'Updated voter details')) {
+      if (await act(sb.rpc('update_voter_details', { old_matric: originalMatric, new_matric: matric, new_name: name }), 'Updated voter details')) {
         editingVoterMatric = null;
         render();
       }
