@@ -34,6 +34,71 @@ Deno.serve(async (request) => {
       return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
     };
 
+    if (action === "generate-voter-codes") {
+      const authHeader = request.headers.get("Authorization");
+      const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+        global: { headers: { Authorization: authHeader || "" } },
+      });
+      const { data: { user } } = await client.auth.getUser();
+      if (!user) return new Response(JSON.stringify({ data: "unauthorized" }), { status: 401, headers: cors });
+      const { data: admin } = await supabase.from("admins").select("user_id").eq("user_id", user.id).maybeSingle();
+      if (!admin) return new Response(JSON.stringify({ data: "unauthorized" }), { status: 403, headers: cors });
+
+      const { data: voters, error: voterError } = await supabase.from("voters").select("matric,gmail").order("matric");
+      if (voterError) throw voterError;
+      const recipients = (voters || []).filter((v: any) => String(v.gmail || "").trim());
+      if (!recipients.length) return new Response(JSON.stringify({ data: "none" }), { headers: cors });
+
+      let sent = 0;
+      let failed = 0;
+      for (const voter of recipients) {
+        let saved = false;
+        for (let attempt = 0; attempt < 10 && !saved; attempt++) {
+          const bytes = crypto.getRandomValues(new Uint8Array(16));
+          let accessCode = "";
+          for (const byte of bytes) {
+            if (byte < 250) accessCode += String(byte % 10);
+            if (accessCode.length === 10) break;
+          }
+          while (accessCode.length < 10) {
+            const byte = crypto.getRandomValues(new Uint8Array(1))[0];
+            if (byte < 250) accessCode += String(byte % 10);
+          }
+          const { error } = await supabase.from("voter_access_codes").upsert({
+            matric: voter.matric,
+            code_hash: await codeHash(accessCode),
+            generated_at: new Date().toISOString(),
+          }, { onConflict: "matric" });
+          if (!error) {
+            saved = true;
+            try {
+              await transport.sendMail({
+                from: Deno.env.get("GMAIL_USER"),
+                to: String(voter.gmail).trim(),
+                subject: "Your FUTES election voter access code",
+                text: `Your personal 10-digit voter access code is ${accessCode}.\n\nUse this code with your matric number and name to access your ballot. This code does not expire. Keep it private and do not forward this email.`,
+              });
+              sent++;
+            } catch (mailError) {
+              console.error("Could not send voter access code email:", mailError);
+              failed++;
+            }
+          } else if (error.code !== "23505") {
+            throw error;
+          }
+        }
+        if (!saved) throw new Error("Could not assign a unique access code to every voter.");
+      }
+
+      const skipped = (voters || []).length - recipients.length;
+      return new Response(JSON.stringify({
+        data: failed ? "partial" : "sent",
+        sent,
+        failed,
+        skipped,
+      }), { headers: cors });
+    }
+
     if (action === "send") {
       const purpose = String(body.purpose || "");
       const identity = String(body.identity || "").trim();
@@ -145,6 +210,7 @@ Deno.serve(async (request) => {
 
     return new Response(JSON.stringify({ data: "unknown_action" }), { headers: cors });
   } catch (error) {
+    console.error("gmail-code error:", error);
     return new Response(JSON.stringify({ data: "error", message: error instanceof Error ? error.message : "Server error" }), {
       status: 500,
       headers: cors,

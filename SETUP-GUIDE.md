@@ -58,7 +58,7 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 - **"Not saved" messages:** read the message and send it to me.
 - **Need to stop everything:** use the backup Google Form.
 
-## Gmail verification and notifications
+## Gmail verification, voter access codes, and notifications
 1. In Google Account security, turn on 2-Step Verification, then create an App Password for `Mail`.
 2. In Supabase, open **Project Settings**, then **Edge Functions**, and create a function named `gmail-code`.
 3. Upload `supabase/functions/gmail-code/index.ts` as that function.
@@ -66,6 +66,7 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 5. Run `gmail-setup.sql` once in the Supabase SQL Editor. This adds Gmail columns and verification-code storage.
 6. Set the Gmail address for each committee account in **Committee, Account**. Existing accounts also need their `admins.username` set to `hod-sen` or `governor-sen`.
 7. In **Voters**, enter each Gmail address as the third CSV column: `matric number,name,email@gmail.com`.
-8. Redeploy `index.html`.
+8. In **Committee, Voter codes**, generate and email a unique 10-digit access code to every voter who has a saved Gmail address.
+9. Redeploy `index.html`.
 
-The Gmail code service never puts the Gmail app password in the browser. Voter and committee codes expire after 10 minutes.
+The Gmail code service never puts the Gmail app password in the browser. Generated voter access codes do not expire. Password-reset codes expire after 10 minutes.

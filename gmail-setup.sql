@@ -21,6 +21,73 @@ create index if not exists verification_codes_lookup
 
 alter table public.verification_codes enable row level security;
 
+create table if not exists public.voter_access_codes (
+  matric text primary key,
+  code_hash text not null unique,
+  generated_at timestamptz not null default now()
+);
+
+alter table public.voter_access_codes enable row level security;
+revoke all on table public.voter_access_codes from anon, authenticated;
+grant all on table public.voter_access_codes to service_role;
+
+create or replace function public.sync_voter_access_code_matric()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'DELETE' then
+    delete from public.voter_access_codes where matric = old.matric;
+    return old;
+  elsif tg_op = 'UPDATE' and old.matric is distinct from new.matric then
+    update public.voter_access_codes
+      set matric = new.matric
+      where matric = old.matric;
+    return new;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists sync_voter_access_code_matric on public.voters;
+create trigger sync_voter_access_code_matric
+after update of matric or delete on public.voters
+for each row execute function public.sync_voter_access_code_matric();
+
+create or replace function public.verify_voter_access_code(p_matric text, p_code text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  stored_hash text;
+begin
+  if p_matric is null or p_code is null or p_code !~ '^[0-9]{10}$' then
+    return 'invalid';
+  end if;
+
+  select code_hash into stored_hash
+  from public.voter_access_codes
+  where matric = p_matric;
+
+  if stored_hash is null then
+    return 'invalid';
+  end if;
+
+  if stored_hash <> encode(digest(p_code, 'sha256'), 'hex') then
+    return 'invalid';
+  end if;
+
+  return 'ok';
+end;
+$$;
+
+revoke all on function public.verify_voter_access_code(text, text) from public;
+grant execute on function public.verify_voter_access_code(text, text) to anon, authenticated;
+
 create or replace function public.verify_email_code(purpose text, identity text, code text)
 returns text
 language plpgsql
