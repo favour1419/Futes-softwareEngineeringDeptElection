@@ -501,6 +501,7 @@
       sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
     } catch (e) { sb = null; }
     const EMAIL_END = '@futes-election.com';   // usernames are turned into this hidden address
+    const GMAIL_URL = SUPABASE_URL + '/functions/v1/gmail-code';
 
     /* ============================================================
        B. SMALL HELPERS
@@ -522,6 +523,7 @@
     let S = {}, posts = [], cands = [], user = null, isAdmin = false, locked = false;
     let view = 'home', tab = 'settings', voter = '', voterName = '', picks = {}, msg = '', ok = false, photo = '', logoNew = null;
     let editingPostId = null, editingCandId = null, editingCandPhoto = null, editingVoterMatric = null;
+    let voterCodePending = false, committeeCodePending = false, adminGmail = '';
     let res = [], voterRows = [], logRows = [], nVotes = 0;
 
     function go(v) { view = v; msg = ''; voter = ''; picks = {}; if (v === 'results') loadResults(); render(); window.scrollTo(0, 0); }
@@ -569,19 +571,43 @@
     <input type="text" id="matric" autocomplete="off" autocapitalize="characters" placeholder="Matric number">
     <label for="vname">Enter your first name and surname (middle name not required)</label>
     <input type="text" id="vname" autocomplete="off" placeholder="First name and surname">
-    <button class="btn full" onclick="login()">Continue</button><div class="msg">${esc(msg)}</div></div>`;
+    <label for="vgmail">Gmail address</label>
+    <input type="text" id="vgmail" autocomplete="email" autocapitalize="none" placeholder="name@gmail.com">
+    ${voterCodePending ? '<label for="vcode">Six-digit Gmail code</label><input type="text" id="vcode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000"><button class="btn full" onclick="verifyVoterCode()">Verify code and open ballot</button>' : '<button class="btn full" onclick="login()">Send verification code</button>'}<div class="msg">${esc(msg)}</div></div>`;
     }
     async function login() {
       const m = $('matric').value.trim();
       if (!m) { msg = 'Please enter your matric number.'; return render(); }
       const n = $('vname').value.trim();
+      const gmail = $('vgmail').value.trim().toLowerCase();
       const { data } = await sb.rpc('check_voter', { m, n });
       const text = {
         unknown: 'The matric number or name does not match the voter list. Please check both, or contact the electoral committee.',
         voted: 'This matric number has already been used to vote.', closed: 'Voting is not open right now.'
       };
-      if (data === 'ok' && posts.length) { voter = m; voterName = n; picks = {}; view = 'ballot'; msg = ''; }
-      else msg = text[data] || (data === 'ok' ? 'The ballot has not been set up yet.' : 'Something went wrong. Please try again.');
+      if (data === 'ok' && posts.length) {
+        voter = m; voterName = n;
+        const r = await fetch(GMAIL_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+          body: JSON.stringify({ action: 'send', purpose: 'voter', identity: m, gmail })
+        });
+        const j = await r.json();
+        if (j.data === 'sent') { voterCodePending = true; msg = 'A verification code was sent to your Gmail.'; ok = true; }
+        else msg = j.data === 'unknown' ? 'This Gmail address is not registered for this matric number.' : 'The Gmail code could not be sent.';
+      } else msg = text[data] || (data === 'ok' ? 'The ballot has not been set up yet.' : 'Something went wrong. Please try again.');
+      render();
+    }
+    async function verifyVoterCode() {
+      const code = $('vcode').value.trim();
+      const r = await fetch(GMAIL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+        body: JSON.stringify({ action: 'verify', purpose: 'voter', identity: voter, code })
+      });
+      const j = await r.json();
+      if (j.data === 'ok') { voterCodePending = false; picks = {}; view = 'ballot'; msg = ''; }
+      else msg = j.data === 'expired' ? 'The code has expired. Send a new code.' : j.data === 'attempts' ? 'Too many incorrect attempts. Send a new code.' : 'That code is incorrect.';
       render();
     }
     function ballotView() {
@@ -636,10 +662,20 @@
        G. COMMITTEE (ADMIN) SIDE
        ============================================================ */
     function adminView() {
+      if (!isAdmin && committeeCodePending) return `<div class="paper"><h2>Committee Gmail verification</h2>
+    <label for="acode">Six-digit Gmail code</label><input type="text" id="acode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+    <button class="btn full" onclick="verifyCommitteeCode()">Verify and sign in</button><div class="msg">${esc(msg)}</div></div>`;
       if (!isAdmin) return `<div class="paper"><h2>Committee login</h2>
     <label for="u">Username</label><input type="text" id="u" autocapitalize="none" autocomplete="username">
     <label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password">
-    <button class="btn full" onclick="adminLogin()">Sign in</button><div class="msg">${esc(msg)}</div></div>`;
+    <button class="btn full" onclick="adminLogin()">Sign in and send Gmail code</button>
+    <p class="note">Forgot your password?</p>
+    <label for="ru">Username</label><input type="text" id="ru" autocapitalize="none" autocomplete="username">
+    <label for="rg">Registered Gmail address</label><input type="text" id="rg" autocomplete="email" placeholder="name@gmail.com">
+    <button class="btn alt full" onclick="requestPasswordReset()">Send reset code</button>
+    <label for="rcode">Reset code</label><input type="text" id="rcode" inputmode="numeric" maxlength="6" placeholder="000000">
+    <label for="rpw">New password (at least 8 characters)</label><input type="password" id="rpw" autocomplete="new-password">
+    <button class="btn alt full" onclick="resetPassword()">Reset password</button><div class="msg">${esc(msg)}</div></div>`;
       const names = { settings: 'Settings', posts: 'Posts', cands: 'Candidates', voters: 'Voters', control: 'Election', log: 'Log', account: 'Account' };
       return `<div class="tabs">${Object.keys(names).map(k => `<button class="${tab === k ? 'on' : ''}" onclick="tab='${k}';msg='';render()">${names[k]}</button>`).join('')}</div>${adminTab()}`;
     }
@@ -647,13 +683,57 @@
       const u = $('u').value.trim().toLowerCase();
       const { error } = await sb.auth.signInWithPassword({ email: u + EMAIL_END, password: $('pw').value });
       if (error) { msg = 'Incorrect username or password.'; return render(); }
-      await checkAdmin();
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) { msg = 'Sign-in session could not be created.'; return render(); }
+      const { data } = await sb.from('admins').select('user_id').eq('user_id', session.user.id);
+      if (!data || !data.length) { await sb.auth.signOut(); msg = 'This account is not a committee account.'; return render(); }
+      const r = await fetch(GMAIL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ action: 'send', purpose: 'committee', identity: u })
+      });
+      const j = await r.json();
+      if (j.data === 'sent') { committeeCodePending = true; user = u; msg = 'A verification code was sent to the committee Gmail.'; ok = true; }
+      else msg = j.data === 'unknown' ? 'No Gmail address is registered for this committee account.' : 'The Gmail code could not be sent.';
+      render();
+    }
+    async function verifyCommitteeCode() {
+      const r = await fetch(GMAIL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+        body: JSON.stringify({ action: 'verify', purpose: 'committee', identity: user, code: $('acode').value.trim() })
+      });
+      const j = await r.json();
+      if (j.data === 'ok') { committeeCodePending = false; isAdmin = true; msg = ''; await refresh(); }
+      else msg = j.data === 'expired' ? 'The code has expired.' : j.data === 'attempts' ? 'Too many incorrect attempts.' : 'That code is incorrect.';
+      render();
+    }
+    async function requestPasswordReset() {
+      const r = await fetch(GMAIL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+        body: JSON.stringify({ action: 'reset-request', username: $('ru').value.trim(), gmail: $('rg').value.trim() })
+      });
+      const j = await r.json();
+      msg = j.data === 'sent' ? 'A password reset code was sent.' : j.data === 'unknown' ? 'The username or Gmail address is not registered.' : 'The reset code could not be sent.';
+      ok = j.data === 'sent'; render();
+    }
+    async function resetPassword() {
+      const r = await fetch(GMAIL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+        body: JSON.stringify({ action: 'reset', username: $('ru').value.trim(), code: $('rcode').value.trim(), password: $('rpw').value })
+      });
+      const j = await r.json();
+      msg = j.data === 'ok' ? 'Password reset. Sign in with your new password.' : j.data === 'invalid' ? 'The code or password is invalid.' : 'Password reset failed.';
+      ok = j.data === 'ok'; render();
     }
     async function checkAdmin() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) return;
-      const { data } = await sb.from('admins').select('user_id');
+      const { data } = await sb.from('admins').select('user_id,gmail');
       isAdmin = !!(data && data.length);
+      adminGmail = data && data[0] ? data[0].gmail || '' : '';
       user = session.user.email.replace(EMAIL_END, '');
       if (!isAdmin) { await sb.auth.signOut(); msg = 'This account is not a committee account.'; }
       msg = isAdmin ? '' : msg; await refresh();
@@ -693,13 +773,14 @@
       if (tab === 'voters') return `<div class="paper"><h2>Voter list</h2>
     <p class="note">You can correct voter details at any time. Adding or removing voters is disabled once voting opens or votes are cast; corrections do not change whether a voter has voted.</p>
     <p class="note">${voterRows.length} registered, ${voterRows.filter(v => v.voted).length} voted.</p>
-    <label>Paste one voter per line: matric number, then full name (the name is optional)</label><textarea id="v-text" ${dis()}></textarea>
+    <label>Paste one voter per line: matric number, full name, Gmail address (name and Gmail are optional)</label><textarea id="v-text" ${dis()}></textarea>
     <label>Or upload a CSV file</label><input type="file" accept=".csv,.txt" ${dis()} onchange="readCSV(this)">
     <button class="btn" ${dis()} onclick="addVoters()">Add to voter list</button>
     <button class="btn alt" ${dis()} onclick="clearVoters()">Clear voter list</button>${m}
     ${voterRows.map((v, i) => editingVoterMatric === v.matric ? `<div class="voter-edit">
       <label>Matric number<input type="text" id="edit-voter-matric" value="${esc(v.matric)}"></label>
       <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
+      <label>Gmail address<input type="text" id="edit-voter-gmail" value="${esc(v.gmail)}"></label>
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
     </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit</button></span></div>`).join('')}</div>`;
       if (tab === 'control') return `<div class="paper"><h2>Election controls</h2>
@@ -708,9 +789,14 @@
     <button class="btn alt" onclick="upd({released:${!S.released}},'${S.released ? 'Hid' : 'Released'} results')">${S.released ? 'Hide results from voters' : 'Release results to voters'}</button>
     ${S.declared ? '<button class="btn" onclick="declare(false)">Withdraw winner declaration</button>' : `<button class="btn" onclick="declare(true)">${declareAsk ? 'Tap again to declare and release results' : 'Declare winners'}</button><p class="note">Works only after voting has closed and at least one vote exists.</p>`}
     <p class="note" style="margin-top:20px">After testing, clear the test votes. This works only while voting is closed.</p>
-    <button class="btn alt" onclick="resetElection()">Clear all votes and reset voters</button>${m}</div>`;
+    <button class="btn alt" onclick="resetElection()">Clear all votes and reset voters</button>
+    <label>Gmail notification subject</label><input type="text" id="notify-subject" value="FUTES election update">
+    <label>Gmail notification message</label><textarea id="notify-message"></textarea>
+    <button class="btn" onclick="sendGmailNotification()">Send Gmail notification to all registered voters</button>${m}</div>`;
       if (tab === 'log') return `<div class="paper"><h2>Change log</h2>${logRows.map(l => `<div class="row"><span>${esc(l.action)}<br><span class="note">${esc(l.who)}</span></span><span class="note">${fmt(l.at)}</span></div>`).join('') || '<p class="note">Nothing yet.</p>'}</div>`;
       return `<div class="paper"><h2>Account</h2><p class="note">Signed in as ${esc(user)}</p>
+    <label>Registered Gmail address</label><input type="text" id="admin-gmail" value="${esc(adminGmail)}" autocomplete="email">
+    <button class="btn" onclick="saveAdminGmail()">Save Gmail address</button>
     <label>Current password</label><input type="password" id="pw0" autocomplete="current-password">
     <label>New password (at least 8 characters)</label><input type="password" id="pw1" autocomplete="new-password">
     <label>New password again</label><input type="password" id="pw2" autocomplete="new-password">
@@ -752,17 +838,18 @@
     function readCSV(i) { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => $('v-text').value = r.result; r.readAsText(f); }
     async function addVoters() {
       const seen = new Set(), rows = [];
-      $('v-text').value.split(/\r?\n/).forEach(line => {          // each line: matric number, then the name
-        const m = line.trim().match(/^([^\s,;]+)[\s,;]*(.*)$/);
-        if (m && !seen.has(m[1].toUpperCase())) { seen.add(m[1].toUpperCase()); rows.push({ matric: m[1], name: m[2].replace(/^["']+|["']+$/g, '').trim() }); }
+      $('v-text').value.split(/\r?\n/).forEach(line => {          // matric, name, gmail
+        const columns = line.split(/[;,]/).map(v => v.trim());
+        const matric = columns[0];
+        if (matric && !seen.has(matric.toUpperCase())) {
+          seen.add(matric.toUpperCase());
+          rows.push({ matric, name: columns[1] || '', gmail: (columns[2] || '').toLowerCase() });
+        }
       });
       if (!rows.length) return;
-      const withName = rows.filter(r => r.name), noName = rows.filter(r => !r.name).map(r => ({ matric: r.matric }));
-      let err = null;
-      if (withName.length) err = (await sb.from('voters').upsert(withName, { onConflict: 'matric' })).error;
-      if (!err && noName.length) err = (await sb.from('voters').upsert(noName, { onConflict: 'matric', ignoreDuplicates: true })).error;
+      const err = (await sb.from('voters').upsert(rows, { onConflict: 'matric' })).error;
       if (err) { msg = 'Not saved: ' + err.message; ok = false; return render(); }
-      await logAct('Added ' + rows.length + ' voters (' + withName.length + ' with names)'); msg = 'Saved.'; ok = true; await refresh();
+      await logAct('Added ' + rows.length + ' voters'); msg = 'Saved.'; ok = true; await refresh();
     }
     function beginVoterEdit(index) {
       editingVoterMatric = voterRows[index].matric;
@@ -773,10 +860,11 @@
       render();
     }
     async function saveVoter() {
-      const matric = $('edit-voter-matric').value.trim(), name = $('edit-voter-name').value.trim();
+      const matric = $('edit-voter-matric').value.trim(), name = $('edit-voter-name').value.trim(), gmail = $('edit-voter-gmail').value.trim().toLowerCase();
       if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
       const originalMatric = editingVoterMatric;
       if (await act(sb.rpc('update_voter_details', { old_matric: originalMatric, new_matric: matric, new_name: name }), 'Updated voter details')) {
+        await sb.rpc('set_voter_gmail', { p_matric: matric, p_gmail: gmail });
         editingVoterMatric = null;
         render();
       }
@@ -793,6 +881,32 @@
         if (t.error) msg = 'The current password is incorrect.';
         else { const u = await sb.auth.updateUser({ password: b }); msg = u.error ? u.error.message : 'Password changed.'; ok = !u.error; if (ok) await logAct('Changed own password'); }
       }
+      render();
+    }
+    async function saveAdminGmail() {
+      const gmail = $('admin-gmail').value.trim().toLowerCase();
+      if (!gmail) { msg = 'Enter a Gmail address.'; ok = false; return render(); }
+      const { data, error } = await sb.rpc('set_admin_gmail', { p_gmail: gmail });
+      if (error || data !== 'ok') { msg = 'Gmail not saved: ' + (error ? error.message : data); ok = false; }
+      else { adminGmail = gmail; await logAct('Changed committee Gmail address'); msg = 'Gmail address saved.'; ok = true; await refresh(); }
+      render();
+    }
+    async function sendGmailNotification() {
+      const session = (await sb.auth.getSession()).data.session;
+      if (!session) { msg = 'You must be signed in.'; ok = false; return render(); }
+      const r = await fetch(GMAIL_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({
+          action: 'send',
+          purpose: 'notify',
+          subject: $('notify-subject').value,
+          message: $('notify-message').value
+        })
+      });
+      const j = await r.json();
+      if (j.data === 'sent') { msg = 'Notification sent to ' + j.count + ' registered Gmail addresses.'; ok = true; await logAct('Sent Gmail election notification'); }
+      else msg = j.data === 'none' ? 'No voter Gmail addresses are registered.' : 'The notification could not be sent.';
       render();
     }
     async function signOut() { await sb.auth.signOut(); isAdmin = false; user = null; view = 'home'; render(); }
