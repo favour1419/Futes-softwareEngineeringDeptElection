@@ -82,7 +82,10 @@ as $$
 declare
   stored_hash text;
 begin
-  if p_matric is null or p_code is null or p_code !~ '^[0-9]{10}$' then
+  p_matric := trim(p_matric);
+  p_code := trim(p_code);
+
+  if p_matric is null or p_matric = '' or p_code is null or p_code !~ '^[0-9]{10}$' then
     return 'invalid';
   end if;
 

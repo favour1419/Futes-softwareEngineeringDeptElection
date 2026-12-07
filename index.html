@@ -588,8 +588,16 @@
         voted: 'This matric number has already been used to vote.', closed: 'Voting is not open right now.'
       };
       if (data === 'ok' && posts.length) {
-        const { data: verified, error } = await sb.rpc('verify_voter_access_code', { p_matric: m, p_code: code });
-        if (error) msg = 'The access code could not be checked. Please try again or contact the committee.';
+        let verification = await sb.rpc('verify_voter_access_code', { p_matric: m, p_code: code });
+        if (verification.error) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          verification = await sb.rpc('verify_voter_access_code', { p_matric: m, p_code: code });
+        }
+        const { data: verified, error } = verification;
+        if (error) {
+          console.error('Voter access code verification failed:', error);
+          msg = 'The access code could not be checked. Check your internet connection and try again, or contact the electoral committee.';
+        }
         else if (verified === 'ok') { voter = m; voterName = n; picks = {}; view = 'ballot'; msg = ''; }
         else msg = 'That access code does not match this matric number. Check the code or contact the committee.';
       } else msg = text[data] || (data === 'ok' ? 'The ballot has not been set up yet.' : 'Something went wrong. Please try again.');
