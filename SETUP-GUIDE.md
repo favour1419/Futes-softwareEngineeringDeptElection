@@ -61,12 +61,12 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 ## Gmail verification, voter access codes, and notifications
 1. In Google Account security, turn on 2-Step Verification, then create an App Password for `Mail`.
 2. In Supabase, open **Project Settings**, then **Edge Functions**, and create a function named `gmail-code`.
-3. Upload `supabase/functions/gmail-code/index.ts` as that function.
+3. Deploy `supabase/functions/gmail-code/index.ts` as that function.
 4. In the Edge Function secrets, add `GMAIL_USER` (the Gmail address) and `GMAIL_APP_PASSWORD` (the 16-character app password).
-5. Run `gmail-setup.sql` once in the Supabase SQL Editor. This adds Gmail columns and verification-code storage.
+5. Run `gmail-setup.sql` in the Supabase SQL Editor. Run the updated script again after schema changes; it is safe to rerun.
 6. Set the Gmail address for each committee account in **Committee, Account**. Existing accounts also need their `admins.username` set to `hod-sen` or `governor-sen`.
 7. In **Voters**, enter each Gmail address as the third CSV column: `matric number,name,email@gmail.com`.
-8. In **Committee, Voter codes**, generate and email a unique 10-digit access code to every voter who has a saved Gmail address.
-9. Redeploy `index.html`.
+8. In **Committee, Voter codes**, send access codes to voters who have not already received one. Adding a voter does not send an email; use **Resend code** on that voter's row to send or replace an individual code.
+9. After updates, redeploy both the Edge Function and `index.html`.
 
-The Gmail code service never puts the Gmail app password in the browser. Generated voter access codes do not expire. Password-reset codes expire after 10 minutes.
+The Gmail code service never puts the Gmail app password in the browser. Generated voter access codes do not expire. Password-reset codes expire after 10 minutes. Bulk voter-code sends skip previously emailed voters. Repeating a bulk notification with the same subject and message also skips addresses that already received it; changing either sends a new notification.

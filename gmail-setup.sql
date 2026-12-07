@@ -24,12 +24,29 @@ alter table public.verification_codes enable row level security;
 create table if not exists public.voter_access_codes (
   matric text primary key,
   code_hash text not null unique,
-  generated_at timestamptz not null default now()
+  generated_at timestamptz not null default now(),
+  sent_at timestamptz default now()
 );
+
+alter table public.voter_access_codes add column if not exists sent_at timestamptz default now();
 
 alter table public.voter_access_codes enable row level security;
 revoke all on table public.voter_access_codes from anon, authenticated;
 grant all on table public.voter_access_codes to service_role;
+
+create table if not exists public.voter_notification_deliveries (
+  recipient text not null,
+  message_hash text not null,
+  sent_at timestamptz not null default now(),
+  primary key (recipient, message_hash)
+);
+
+create index if not exists voter_notification_deliveries_message_hash
+  on public.voter_notification_deliveries (message_hash);
+
+alter table public.voter_notification_deliveries enable row level security;
+revoke all on table public.voter_notification_deliveries from anon, authenticated;
+grant all on table public.voter_notification_deliveries to service_role;
 
 create or replace function public.sync_voter_access_code_matric()
 returns trigger

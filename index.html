@@ -757,9 +757,10 @@
     <label>Gmail notification message</label><textarea id="notify-message"></textarea>
     <button class="btn" onclick="sendGmailNotification()">Send Gmail notification to all registered voters</button>${m}</div>`;
       if (tab === 'codes') return `<div class="paper"><h2>Voter access codes</h2>
-    <p>Generate a unique 10-digit access code for every registered voter and email it to their saved Gmail address. Codes do not expire. Generating codes again replaces the previous codes, so voters must use the latest email.</p>
+    <p>Send a unique 10-digit access code to voters who have not received one yet. Adding a voter does not send an email automatically. Use the resend button to issue a fresh code to an individual voter. Codes do not expire.</p>
     <p class="note">${voterRows.length} voters registered · ${voterRows.filter(v => v.gmail).length} with a saved email address</p>
-    <button class="btn" ${codesSending || !voterRows.length ? 'disabled' : ''} onclick="generateAndSendVoterCodes()">${codesSending ? 'Generating and sending…' : 'Generate codes and email all voters'}</button>${m}</div>`;
+    <button class="btn" ${codesSending || !voterRows.some(v => v.gmail) ? 'disabled' : ''} onclick="sendPendingVoterCodes()">${codesSending ? 'Sending codes…' : 'Send codes to voters not yet emailed'}</button>
+    ${voterRows.map((v, i) => `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}<br><span class="note">${v.gmail ? esc(v.gmail) : 'No saved email address'}</span></span><button class="btn alt small" ${codesSending || !v.gmail ? 'disabled' : ''} onclick="resendVoterCode(${i})">Resend code</button></div>`).join('')}${m}</div>`;
       if (tab === 'log') return `<div class="paper"><h2>Change log</h2>${logRows.map(l => `<div class="row"><span>${esc(l.action)}<br><span class="note">${esc(l.who)}</span></span><span class="note">${fmt(l.at)}</span></div>`).join('') || '<p class="note">Nothing yet.</p>'}</div>`;
       return `<div class="paper"><h2>Account</h2><p class="note">Signed in as ${esc(user)}</p>
     <label>Registered Gmail address</label><input type="text" id="admin-gmail" value="${esc(adminGmail)}" autocomplete="email">
@@ -872,12 +873,16 @@
         })
       });
       const j = await r.json();
-      if (j.data === 'sent') { msg = 'Notification sent to ' + j.count + ' registered Gmail addresses.'; ok = true; await logAct('Sent Gmail election notification'); }
+      if (j.data === 'sent' || j.data === 'partial') {
+        msg = `Notification sent to ${j.sent} voter email addresses${j.skipped ? `; ${j.skipped} already received this message` : ''}${j.failed ? `; ${j.failed} failed` : ''}.`;
+        ok = j.data === 'sent';
+        await logAct(`Sent Gmail election notification; sent ${j.sent}, failed ${j.failed || 0}, skipped ${j.skipped || 0}`);
+      } else if (j.data === 'already_sent') { msg = 'All registered voter email addresses already received this exact message.'; ok = true; }
       else msg = j.data === 'none' ? 'No voter Gmail addresses are registered.' : 'The notification could not be sent.';
       render();
     }
-    async function generateAndSendVoterCodes() {
-      if (!confirm('Generate new codes for every voter and email them? This replaces any codes generated earlier.')) return;
+    async function sendPendingVoterCodes() {
+      if (!confirm('Email access codes to voters who have not received one yet? Voters already emailed will be skipped.')) return;
       codesSending = true; msg = ''; ok = false; render();
       try {
         const session = (await sb.auth.getSession()).data.session;
@@ -885,19 +890,44 @@
         const r = await fetch(GMAIL_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session.access_token },
-          body: JSON.stringify({ action: 'generate-voter-codes' })
+          body: JSON.stringify({ action: 'send-pending-voter-codes' })
         });
         const j = await r.json();
         if (j.data === 'sent' || j.data === 'partial') {
-          msg = j.data === 'sent'
-            ? `Codes emailed to ${j.sent} voters${j.skipped ? `; ${j.skipped} without saved email addresses were skipped` : ''}.`
-            : `Codes emailed to ${j.sent} voters; ${j.failed} emails failed and ${j.skipped} voters without email addresses were skipped. Generate and send again to replace codes and retry.`;
+          msg = `Codes emailed to ${j.sent} voters${j.failed ? `; ${j.failed} failed` : ''}${j.skipped ? `; ${j.skipped} without saved email addresses were skipped` : ''}${j.alreadySent ? `; ${j.alreadySent} already emailed` : ''}.`;
           ok = j.data === 'sent';
-          await logAct(`Generated voter access codes; emailed ${j.sent}, failed ${j.failed}, skipped ${j.skipped}`);
+          await logAct(`Sent voter access codes; emailed ${j.sent}, failed ${j.failed}, skipped ${j.skipped}, already emailed ${j.alreadySent}`);
         } else if (j.data === 'none') msg = 'No voters with saved email addresses were found.';
+        else if (j.data === 'already_sent') { msg = 'All voters with saved email addresses have already received a code.'; ok = true; }
         else msg = j.message || 'The codes could not be generated and sent.';
       } catch (error) {
         msg = 'The codes could not be generated and sent. Check the connection and try again.';
+      } finally {
+        codesSending = false;
+        render();
+      }
+    }
+    async function resendVoterCode(index) {
+      const selected = voterRows[index];
+      if (!selected || !selected.gmail) return;
+      if (!confirm(`Send a fresh access code to ${selected.matric}? Their previous code will stop working.`)) return;
+      codesSending = true; msg = ''; ok = false; render();
+      try {
+        const session = (await sb.auth.getSession()).data.session;
+        if (!session) { msg = 'You must be signed in.'; return; }
+        const r = await fetch(GMAIL_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session.access_token },
+          body: JSON.stringify({ action: 'resend-voter-code', matric: selected.matric })
+        });
+        const j = await r.json();
+        if (j.data === 'sent') {
+          msg = 'A fresh access code was emailed to ' + selected.matric + '.';
+          ok = true;
+          await logAct('Resent voter access code to ' + selected.matric);
+        } else msg = j.data === 'no_email' ? 'This voter has no saved email address.' : j.message || 'The access code could not be sent.';
+      } catch (error) {
+        msg = 'The access code could not be sent. Check the connection and try again.';
       } finally {
         codesSending = false;
         render();
