@@ -50,7 +50,7 @@ create or replace function public.verify_voter_access_code(p_matric text, p_code
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   stored_hash text;
@@ -85,7 +85,7 @@ create or replace function public.set_voter_access_code(p_matric text, p_code te
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   normalized_matric text := trim(p_matric);
@@ -133,7 +133,7 @@ create or replace function public.generate_missing_voter_access_codes()
 returns table(matric text, access_code text)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   voter_row record;

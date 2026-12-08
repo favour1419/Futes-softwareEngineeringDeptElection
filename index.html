@@ -727,8 +727,6 @@
       <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save voter details</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
       <p class="note">Only the code hash is stored. Replace a lost code; it cannot be viewed again here.</p>
-      <label>Enter your own 6-digit access code<input type="text" id="edit-voter-code" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Enter a new code"></label>
-      <button class="btn alt small" onclick="saveVoterAccessCode()">Save entered code</button>
       <button class="btn small" onclick="generateVoterAccessCode()">Generate &amp; save code</button>
       ${generatedVoterCode && generatedVoterCode.matric === v.matric ? `<p class="note">New code for ${esc(v.matric)}: <strong>${esc(generatedVoterCode.code)}</strong>. Copy it now and give it to the voter; it will not be shown again.</p>` : ''}
     </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit details/code</button></span></div>`).join('')}</div>`;
@@ -825,32 +823,6 @@
       generatedVoterCodes = generatedVoterCodes.filter(entry => entry.matric !== matric);
       return { saved: true, data: 'ok', message: '' };
     }
-    async function saveVoterAccessCode() {
-      const matric = $('edit-voter-matric').value.trim();
-      const code = $('edit-voter-code').value.trim();
-      if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
-      if (!/^\d{6}$/.test(code)) { msg = 'Enter a 6-digit access code.'; ok = false; return render(); }
-      if (accessCodeSaving) return;
-      accessCodeSaving = true;
-      let result;
-      try {
-        result = await persistVoterAccessCode(matric, code);
-      } catch (error) {
-        result = { saved: false, data: null, message: error instanceof Error ? error.message : 'Unexpected error.' };
-      } finally {
-        accessCodeSaving = false;
-      }
-      if (!result.saved) {
-        msg = 'Access code not saved: ' + result.message;
-        ok = false;
-        return render();
-      }
-      $('edit-voter-code').value = '';
-      generatedVoterCode = null;
-      msg = 'Access code saved.';
-      ok = true;
-      render();
-    }
     function newAccessCode() {
       let code = '';
       const bytes = new Uint8Array(16);
@@ -858,7 +830,7 @@
         crypto.getRandomValues(bytes);
         for (const byte of bytes) {
           if (byte < 250) code += String(byte % 10);
-          if (code.length === 10) break;
+          if (code.length === 6) break;
         }
       }
       return code;
