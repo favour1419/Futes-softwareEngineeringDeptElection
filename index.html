@@ -521,8 +521,8 @@
        ============================================================ */
     let S = {}, posts = [], cands = [], user = null, isAdmin = false, locked = false;
     let view = 'home', tab = 'settings', voter = '', voterName = '', picks = {}, msg = '', ok = false, photo = '', logoNew = null;
-    let editingPostId = null, editingCandId = null, editingCandPhoto = null, editingVoterMatric = null;
-    let res = [], voterRows = [], logRows = [], nVotes = 0;
+    let editingPostId = null, editingCandId = null, editingCandPhoto = null, editingVoterMatric = null, generatedVoterCode = null, accessCodeSaving = false;
+    let res = [], voterRows = [], logRows = [], nVotes = 0, generatedVoterCodes = [], bulkCodesGenerating = false;
 
     function go(v) { view = v; msg = ''; voter = ''; picks = {}; if (v === 'results') loadResults(); render(); window.scrollTo(0, 0); }
 
@@ -569,8 +569,8 @@
     <input type="text" id="matric" autocomplete="off" autocapitalize="characters" placeholder="Matric number">
     <label for="vname">Enter your first name and surname (middle name not required)</label>
     <input type="text" id="vname" autocomplete="off" placeholder="First name and surname">
-    <label for="vcode">Your personal voter access code</label>
-    <input type="text" id="vcode" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="10-digit code">
+    <label for="vcode">Your personal 6-digit voter access code</label>
+    <input type="text" id="vcode" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6-digit code">
     <button class="btn full" onclick="login()">Verify and open ballot</button><div class="msg">${esc(msg)}</div></div>`;
     }
     async function login() {
@@ -579,7 +579,7 @@
       const n = $('vname').value.trim();
       const code = $('vcode').value.trim();
       if (!n) { msg = 'Please enter your first name and surname.'; return render(); }
-      if (!/^\d{10}$/.test(code)) { msg = 'Enter the 10-digit personal access code sent to you by the committee.'; return render(); }
+      if (!/^\d{6}$/.test(code)) { msg = 'Enter your 6-digit access code.'; return render(); }
       const { data } = await sb.rpc('check_voter', { m, n });
       const text = {
         unknown: 'The matric number or name does not match the voter list. Please check both, or contact the electoral committee.',
@@ -715,6 +715,9 @@
       if (tab === 'voters') return `<div class="paper"><h2>Voter list</h2>
     <p class="note">You can correct voter details at any time. Adding or removing voters is disabled once voting opens or votes are cast; corrections do not change whether a voter has voted.</p>
     <p class="note">${voterRows.length} registered, ${voterRows.filter(v => v.voted).length} voted.</p>
+    <p class="note">Bulk generation creates codes only for voters without one; existing codes are skipped. To replace a lost code, edit that voter.</p>
+    <button class="btn" ${bulkCodesGenerating ? 'disabled' : ''} onclick="generateMissingVoterAccessCodes()">${bulkCodesGenerating ? 'Generating codes…' : 'Generate codes for voters without codes'}</button>
+    ${generatedVoterCodes.length ? `<div class="paper"><h3>New access codes — copy these now</h3>${generatedVoterCodes.map(entry => `<div class="row"><b>${esc(entry.matric)}</b><code>${esc(entry.access_code)}</code></div>`).join('')}<button class="btn alt small" onclick="hideGeneratedVoterCodes()">Hide generated codes</button></div>` : ''}
     <label>Paste one voter per line: matric number, full name (name is optional)</label><textarea id="v-text" ${dis()}></textarea>
     <label>Or upload a CSV file</label><input type="file" accept=".csv,.txt" ${dis()} onchange="readCSV(this)">
     <button class="btn" ${dis()} onclick="addVoters()">Add to voter list</button>
@@ -724,9 +727,11 @@
       <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save voter details</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
       <p class="note">Only the code hash is stored. Replace a lost code; it cannot be viewed again here.</p>
-      <label>Set or replace 10-digit ballot access code<input type="text" id="edit-voter-code" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="Enter a new code"></label>
-      <button class="btn alt small" onclick="saveVoterAccessCode()">Save access code</button>
-    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit</button></span></div>`).join('')}</div>`;
+      <label>Enter your own 6-digit access code<input type="text" id="edit-voter-code" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Enter a new code"></label>
+      <button class="btn alt small" onclick="saveVoterAccessCode()">Save entered code</button>
+      <button class="btn small" onclick="generateVoterAccessCode()">Generate &amp; save code</button>
+      ${generatedVoterCode && generatedVoterCode.matric === v.matric ? `<p class="note">New code for ${esc(v.matric)}: <strong>${esc(generatedVoterCode.code)}</strong>. Copy it now and give it to the voter; it will not be shown again.</p>` : ''}
+    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit details/code</button></span></div>`).join('')}</div>`;
       if (tab === 'control') return `<div class="paper"><h2>Election controls</h2>
     <p>Voting is <span class="status ${votingOpen() ? 'open' : 'closed'}">${votingOpen() ? 'open' : 'closed'}</span> · Turnout ${voterRows.filter(v => v.voted).length} of ${voterRows.length}</p>
     <button class="btn" onclick="upd({open:${!S.open}},'${S.open ? 'Closed' : 'Opened'} voting')">${S.open ? (votingOpen() ? 'Close voting' : 'Disable voting') : 'Open voting'}</button>
@@ -793,10 +798,12 @@
     }
     function beginVoterEdit(index) {
       editingVoterMatric = voterRows[index].matric;
+      generatedVoterCode = null;
       render();
     }
     function cancelVoterEdit() {
       editingVoterMatric = null;
+      generatedVoterCode = null;
       render();
     }
     async function saveVoter() {
@@ -808,22 +815,121 @@
         render();
       }
     }
+    async function persistVoterAccessCode(matric, code) {
+      const { data, error } = await sb.rpc('set_voter_access_code', { p_matric: matric, p_code: code });
+      if (error || data !== 'ok') {
+        const reasons = { unauthorized: 'Only committee members can set access codes.', unknown: 'Save this voter before setting an access code.', duplicate: 'That code is already assigned to another voter.', invalid: 'Enter a valid 6-digit access code.' };
+        return { saved: false, data, message: error ? error.message : reasons[data] || data || 'Unknown error.' };
+      }
+      await logAct('Set or replaced voter access code for ' + matric);
+      generatedVoterCodes = generatedVoterCodes.filter(entry => entry.matric !== matric);
+      return { saved: true, data: 'ok', message: '' };
+    }
     async function saveVoterAccessCode() {
       const matric = $('edit-voter-matric').value.trim();
       const code = $('edit-voter-code').value.trim();
       if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
-      if (!/^\d{10}$/.test(code)) { msg = 'Enter a 10-digit access code.'; ok = false; return render(); }
-      const { data, error } = await sb.rpc('set_voter_access_code', { p_matric: matric, p_code: code });
-      if (error || data !== 'ok') {
-        const reasons = { unauthorized: 'Only committee members can set access codes.', unknown: 'Save this voter before setting an access code.', duplicate: 'That code is already assigned to another voter.', invalid: 'Enter a valid 10-digit access code.' };
-        msg = error ? 'Access code not saved: ' + error.message : 'Access code not saved: ' + (reasons[data] || data || 'Unknown error.');
+      if (!/^\d{6}$/.test(code)) { msg = 'Enter a 6-digit access code.'; ok = false; return render(); }
+      if (accessCodeSaving) return;
+      accessCodeSaving = true;
+      let result;
+      try {
+        result = await persistVoterAccessCode(matric, code);
+      } catch (error) {
+        result = { saved: false, data: null, message: error instanceof Error ? error.message : 'Unexpected error.' };
+      } finally {
+        accessCodeSaving = false;
+      }
+      if (!result.saved) {
+        msg = 'Access code not saved: ' + result.message;
         ok = false;
         return render();
       }
       $('edit-voter-code').value = '';
-      await logAct('Set or replaced voter access code for ' + matric);
+      generatedVoterCode = null;
       msg = 'Access code saved.';
       ok = true;
+      render();
+    }
+    function newAccessCode() {
+      let code = '';
+      const bytes = new Uint8Array(16);
+      while (code.length < 6) {
+        crypto.getRandomValues(bytes);
+        for (const byte of bytes) {
+          if (byte < 250) code += String(byte % 10);
+          if (code.length === 10) break;
+        }
+      }
+      return code;
+    }
+    async function generateVoterAccessCode() {
+      const matric = $('edit-voter-matric').value.trim();
+      if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
+      if (accessCodeSaving) return;
+      accessCodeSaving = true;
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const code = newAccessCode();
+          const result = await persistVoterAccessCode(matric, code);
+          if (result.saved) {
+            generatedVoterCode = { matric, code };
+            msg = 'Access code generated and saved.';
+            ok = true;
+            render();
+            return;
+          }
+          if (result.data === 'duplicate') continue;
+          msg = 'Access code not generated: ' + result.message;
+          ok = false;
+          render();
+          return;
+        }
+        msg = 'Could not generate an unused code. Please try again.';
+        ok = false;
+        render();
+      } catch (error) {
+        msg = 'Access code not generated: ' + (error instanceof Error ? error.message : 'Unexpected error.');
+        ok = false;
+        render();
+      } finally {
+        accessCodeSaving = false;
+      }
+    }
+    async function generateMissingVoterAccessCodes() {
+      if (bulkCodesGenerating) return;
+      if (!confirm('Generate a 6-digit code only for voters who do not already have one? Existing codes will not be changed.')) return;
+      bulkCodesGenerating = true;
+      msg = 'Generating codes for voters without one…';
+      ok = false;
+      render();
+      try {
+        const { data, error } = await sb.rpc('generate_missing_voter_access_codes');
+        if (error) {
+          msg = 'Could not generate voter codes: ' + error.message;
+          ok = false;
+          return;
+        }
+        const generated = data || [];
+        const shownMatric = new Set(generatedVoterCodes.map(entry => entry.matric));
+        generatedVoterCodes = generatedVoterCodes.concat(generated.filter(entry => !shownMatric.has(entry.matric)));
+        if (!generated.length) {
+          msg = 'All registered voters already have access codes.';
+        } else {
+          msg = `Generated codes for ${generated.length} voters. Copy them from the list before leaving this page.`;
+          await logAct('Generated access codes for ' + generated.length + ' voters without existing codes');
+        }
+        ok = true;
+      } catch (error) {
+        msg = 'Could not generate voter codes: ' + (error instanceof Error ? error.message : 'Unexpected error.');
+        ok = false;
+      } finally {
+        bulkCodesGenerating = false;
+        render();
+      }
+    }
+    function hideGeneratedVoterCodes() {
+      generatedVoterCodes = [];
       render();
     }
     const clearVoters = () => confirm('Delete the whole voter list?') && act(sb.from('voters').delete().neq('matric', ''), 'Cleared the voter list');

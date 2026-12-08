@@ -51,7 +51,7 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 ## 8. Before the real election
 1. Close voting. In **Election**, tap **Clear all votes and reset voters**.
 2. In **Voters**, tap **Clear voter list**, then paste or upload the real matric numbers and names.
-3. Edit each voter, enter a unique 10-digit access code, and tap **Save access code**. Give each voter their code through your chosen private method. The portal stores only a hash, so a saved code cannot be viewed later; replace it if it is lost.
+3. In **Committee, Voters**, use **Generate codes for voters without codes** to create unique 6-digit codes for all voters who need one. Copy the generated list and give each voter their code privately. To replace one lost code, tap **Edit details/code** for that voter and use **Generate & save code**. The portal stores only hashes, so saved codes cannot be viewed later.
 4. Check the dates, then tap **Open voting** (or let the opening time do it).
 5. After voting closes, release the results.
 
@@ -62,4 +62,4 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 - **Need to stop everything:** use the backup Google Form.
 
 ## Ballot access codes
-No Gmail account, email address, or Edge Function is needed for voter access codes. A committee member sets or replaces a code from **Committee, Voters**, by editing the voter. Codes must be unique 10-digit numbers. Existing codes remain valid unless replaced. If a voter loses their code, set a replacement and give them the new code privately. To reset a committee password, use the Supabase dashboard.
+No Gmail account, email address, or Edge Function is needed for voter access codes. Codes are 6 digits. Bulk generation skips voters who already have a code; use the individual generate action to replace a lost code. The portal stores only hashes, so saved codes cannot be viewed later. To reset a committee password, use the Supabase dashboard.

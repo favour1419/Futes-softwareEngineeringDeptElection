@@ -58,7 +58,7 @@ begin
   p_matric := trim(p_matric);
   p_code := trim(p_code);
 
-  if p_matric is null or p_matric = '' or p_code is null or p_code !~ '^[0-9]{10}$' then
+  if p_matric is null or p_matric = '' or p_code is null or p_code !~ '^[0-9]{6}$' then
     return 'invalid';
   end if;
 
@@ -101,7 +101,7 @@ begin
   if normalized_matric is null or normalized_matric = '' then
     return 'unknown';
   end if;
-  if normalized_code is null or normalized_code !~ '^[0-9]{10}$' then
+  if normalized_code is null or normalized_code !~ '^[0-9]{6}$' then
     return 'invalid';
   end if;
   if not exists (select 1 from public.voters where matric = normalized_matric) then
@@ -128,3 +128,78 @@ $$;
 
 revoke all on function public.set_voter_access_code(text, text) from public;
 grant execute on function public.set_voter_access_code(text, text) to authenticated;
+
+create or replace function public.generate_missing_voter_access_codes()
+returns table(matric text, access_code text)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  voter_row record;
+  candidate text;
+  candidate_hash text;
+  random_byte integer;
+  inserted_count integer;
+  generated boolean;
+begin
+  if auth.uid() is null or not exists (
+    select 1 from public.admins where user_id = auth.uid()
+  ) then
+    raise exception 'Only committee members can generate voter access codes.';
+  end if;
+
+  for voter_row in
+    select v.matric
+    from public.voters v
+    where not exists (
+      select 1 from public.voter_access_codes c where c.matric = v.matric
+    )
+    order by v.matric
+  loop
+    generated := false;
+
+    for attempt in 1..100 loop
+      candidate := '';
+      while length(candidate) < 6 loop
+        random_byte := get_byte(gen_random_bytes(1), 0);
+        if random_byte < 250 then
+          candidate := candidate || (random_byte % 10)::text;
+        end if;
+      end loop;
+
+      candidate_hash := encode(digest(candidate, 'sha256'), 'hex');
+      begin
+        insert into public.voter_access_codes (matric, code_hash, generated_at)
+        values (voter_row.matric, candidate_hash, now())
+        on conflict do nothing;
+        get diagnostics inserted_count = row_count;
+      exception when unique_violation then
+        inserted_count := 0;
+      end;
+
+      if inserted_count = 1 then
+        matric := voter_row.matric;
+        access_code := candidate;
+        generated := true;
+        return next;
+        exit;
+      end if;
+
+      if exists (
+        select 1 from public.voter_access_codes c where c.matric = voter_row.matric
+      ) then
+        generated := true;
+        exit;
+      end if;
+    end loop;
+
+    if not generated then
+      raise exception 'Could not generate a unique access code for voter %.', voter_row.matric;
+    end if;
+  end loop;
+end;
+$$;
+
+revoke all on function public.generate_missing_voter_access_codes() from public;
+grant execute on function public.generate_missing_voter_access_codes() to authenticated;
