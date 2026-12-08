@@ -572,6 +572,7 @@
     function homeView() {
       return `<div class="paper"><h2>${esc(S.title)}</h2>
     <span class="status ${votingOpen() ? 'open' : 'closed'}">Voting ${votingOpen() ? 'open' : 'closed'}</span>
+    <p class="note">If voting is closed when you enter your details, your access code is not used. Try the same code again when voting opens.</p>
     <p class="note">${S.opens ? 'Opens ' + fmt(S.opens) + '. ' : ''}${S.closes ? 'Closes ' + fmt(S.closes) + '.' : ''} <b id="cd"></b></p>
     <ol class="steps"><li>Enter your matric number and personal access code.</li><li>Choose one candidate for each post.</li><li>Review and submit your vote.</li></ol>
     <label for="matric">Matric number</label>
@@ -589,6 +590,7 @@
       const code = $('vcode').value.trim();
       if (!n) { msg = 'Please enter your first name and surname.'; return render(); }
       if (!/^\d{6}$/.test(code)) { msg = 'Enter your 6-digit access code.'; return render(); }
+      if (!votingOpen()) { msg = 'Voting is not open right now.'; return render(); }
       const { data } = await sb.rpc('check_voter', { m, n });
       const text = {
         unknown: 'The matric number or name does not match the voter list. Please check both, or contact the electoral committee.',
@@ -734,7 +736,7 @@
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save voter details</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
     </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit voter</button></span></div>`).join('')}</div>`;
       if (tab === 'codes') return `<div class="paper"><h2>Voter access codes</h2>
-    <p class="note">Generate a random 6-digit code for voters who do not already have one. To replace a lost code, use the action beside that voter; the old code will stop working.</p>
+    <p class="note">Generate a random 6-digit code for voters who do not already have one. Code generation and replacement remain available whether voting is open or closed. To replace a lost code, use the action beside that voter; the old code will stop working. A voter who has already voted cannot vote again.</p>
     <button class="btn" ${bulkCodesGenerating ? 'disabled' : ''} onclick="generateMissingVoterAccessCodes()">${bulkCodesGenerating ? 'Generating codes…' : 'Generate codes for voters without codes'}</button>
     ${generatedVoterCodes.length ? `<div class="paper"><h3>Codes generated this session</h3><p class="note">Download contains only each voter’s name, matric number, and access code. Keep the document private.</p><button class="btn small" onclick="downloadVoterCodeDocument()">Download voter codes document (.rtf)</button>${generatedVoterCodes.map(entry => {
         const details = voterRows.find(v => v.matric === entry.matric);
@@ -1039,32 +1041,48 @@
         return render();
       }
       waWindow.opener = null;
+      let entry;
       try {
         const { data, error } = await sb.rpc('regenerate_voter_access_code', { p_matric: voterDetails.matric });
         if (error || !data || !data.length) {
-          waWindow.close();
           msg = 'Could not regenerate the code: ' + (error ? error.message : 'No code was returned.');
+          if (!waWindow.closed) {
+            waWindow.document.title = 'WhatsApp message not ready';
+            waWindow.document.body.textContent = msg;
+          }
           ok = false;
           return render();
         }
-        const entry = data[0];
-        generatedVoterCodes = generatedVoterCodes.filter(code => code.matric !== voterDetails.matric)
-          .concat({ matric: entry.matric, access_code: entry.access_code });
-        voterDetails.whatsapp_sent_at = null;
-        const phone = normalizeNigeriaWhatsAppNumber(voterDetails.whatsapp_phone);
-        const portalUrl = window.location.origin + window.location.pathname;
-        const message = whatsappAccessMessage(voterDetails.name, entry.matric, entry.access_code, portalUrl);
-        waWindow.location.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
-        await logAct('Regenerated access code and opened WhatsApp for ' + entry.matric);
-        msg = 'WhatsApp opened with a new code. Review the recipient, press Send, then mark the message as sent here.';
-        ok = true;
-        render();
+        entry = data[0];
       } catch (error) {
-        waWindow.close();
         msg = 'Could not prepare the WhatsApp message: ' + (error instanceof Error ? error.message : 'Unexpected error.');
+        if (!waWindow.closed) {
+          waWindow.document.title = 'WhatsApp message not ready';
+          waWindow.document.body.textContent = msg;
+        }
         ok = false;
         render();
+        return;
       }
+
+      generatedVoterCodes = generatedVoterCodes.filter(code => code.matric !== voterDetails.matric)
+        .concat({ matric: entry.matric, access_code: entry.access_code });
+      voterDetails.whatsapp_sent_at = null;
+      const phone = normalizeNigeriaWhatsAppNumber(voterDetails.whatsapp_phone);
+      const portalUrl = window.location.origin + window.location.pathname;
+      const message = whatsappAccessMessage(voterDetails.name, entry.matric, entry.access_code, portalUrl);
+      waWindow.location.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
+
+      let logWarning = '';
+      try {
+        const { error } = await sb.from('log').insert({ who: user, action: 'Regenerated access code and opened WhatsApp for ' + entry.matric });
+        if (error) logWarning = ' WhatsApp opened, but the activity could not be logged: ' + error.message;
+      } catch (error) {
+        logWarning = ' WhatsApp opened, but the activity could not be logged: ' + (error instanceof Error ? error.message : 'Unexpected error.');
+      }
+      msg = 'WhatsApp opened with a new code. Review the recipient, press Send, then mark it sent here.' + logWarning;
+      ok = true;
+      render();
     }
     function rtfEscape(value) {
       return String(value)
