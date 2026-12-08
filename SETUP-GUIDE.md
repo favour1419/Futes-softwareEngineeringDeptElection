@@ -1,6 +1,6 @@
 # Setup guide (about 2 to 3 hours, on a laptop)
 
-You need three files: `index.html`, `setup.sql`, and this guide.
+You need `index.html`, `setup.sql`, `voter-access-setup.sql`, and this guide.
 
 ## 1. Create the database
 1. Go to supabase.com and sign up (free).
@@ -17,6 +17,8 @@ You need three files: `index.html`, `setup.sql`, and this guide.
 2. Open `setup.sql`, copy everything, paste it in, and press **Run**.
 3. You should see "Success". If you see a red error, send me the exact message.
    For an existing portal, run the updated `update_voter_details` and `check_voter` function definitions from `setup.sql` in the SQL Editor. The first enables voter corrections after voting opens; the second allows voters to enter their first name and surname without a middle name. Publish the updated `index.html` to apply the matching form text.
+4. Run `voter-access-setup.sql` in the SQL Editor to enable committee-managed ballot access codes. It is safe to rerun. It removes the old Gmail-related fields, verification records, and notification records, but does not delete voters, votes, or existing access-code hashes.
+5. If you previously deployed the `gmail-code` Edge Function, delete it from **Edge Functions** and remove the `GMAIL_USER` and `GMAIL_APP_PASSWORD` secrets.
 
 ## 4. Create the two committee accounts
 Do this with the HOD and the governor present, so each types their own password.
@@ -48,9 +50,10 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 
 ## 8. Before the real election
 1. Close voting. In **Election**, tap **Clear all votes and reset voters**.
-2. In **Voters**, tap **Clear voter list**, then paste or upload the real matric numbers.
-3. Check the dates, then tap **Open voting** (or let the opening time do it).
-4. After voting closes, release the results.
+2. In **Voters**, tap **Clear voter list**, then paste or upload the real matric numbers and names.
+3. Edit each voter, enter a unique 10-digit access code, and tap **Save access code**. Give each voter their code through your chosen private method. The portal stores only a hash, so a saved code cannot be viewed later; replace it if it is lost.
+4. Check the dates, then tap **Open voting** (or let the opening time do it).
+5. After voting closes, release the results.
 
 ## If something goes wrong
 - **Page says "Loading" for ever:** the two values in step 5 are wrong or missing.
@@ -58,15 +61,5 @@ Their login usernames are `hod-sen` and `governor-sen`. Passwords can be changed
 - **"Not saved" messages:** read the message and send it to me.
 - **Need to stop everything:** use the backup Google Form.
 
-## Gmail verification, voter access codes, and notifications
-1. In Google Account security, turn on 2-Step Verification, then create an App Password for `Mail`.
-2. In Supabase, open **Project Settings**, then **Edge Functions**, and create a function named `gmail-code`.
-3. Deploy `supabase/functions/gmail-code/index.ts` as that function.
-4. In the Edge Function secrets, add `GMAIL_USER` (the Gmail address) and `GMAIL_APP_PASSWORD` (the 16-character app password).
-5. Run `gmail-setup.sql` in the Supabase SQL Editor. Run the updated script again after schema changes; it is safe to rerun.
-6. Set the Gmail address for each committee account in **Committee, Account**. Existing accounts also need their `admins.username` set to `hod-sen` or `governor-sen`.
-7. In **Voters**, enter each Gmail address as the third CSV column: `matric number,name,email@gmail.com`.
-8. In **Committee, Voter codes**, send access codes to voters who have not already received one. Adding a voter does not send an email; use **Resend code** on that voter's row to send or replace an individual code.
-9. After updates, redeploy both the Edge Function and `index.html`.
-
-The Gmail code service never puts the Gmail app password in the browser. Generated voter access codes do not expire. Password-reset codes expire after 10 minutes. Bulk voter-code sends skip previously emailed voters. Repeating a bulk notification with the same subject and message also skips addresses that already received it; changing either sends a new notification.
+## Ballot access codes
+No Gmail account, email address, or Edge Function is needed for voter access codes. A committee member sets or replaces a code from **Committee, Voters**, by editing the voter. Codes must be unique 10-digit numbers. Existing codes remain valid unless replaced. If a voter loses their code, set a replacement and give them the new code privately. To reset a committee password, use the Supabase dashboard.
