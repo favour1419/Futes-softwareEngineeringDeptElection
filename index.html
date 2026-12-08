@@ -717,7 +717,10 @@
     <p class="note">${voterRows.length} registered, ${voterRows.filter(v => v.voted).length} voted.</p>
     <p class="note">Bulk generation creates codes only for voters without one; existing codes are skipped. To replace a lost code, edit that voter.</p>
     <button class="btn" ${bulkCodesGenerating ? 'disabled' : ''} onclick="generateMissingVoterAccessCodes()">${bulkCodesGenerating ? 'Generating codes…' : 'Generate codes for voters without codes'}</button>
-    ${generatedVoterCodes.length ? `<div class="paper"><h3>New access codes — copy these now</h3>${generatedVoterCodes.map(entry => `<div class="row"><b>${esc(entry.matric)}</b><code>${esc(entry.access_code)}</code></div>`).join('')}<button class="btn alt small" onclick="hideGeneratedVoterCodes()">Hide generated codes</button></div>` : ''}
+    ${generatedVoterCodes.length ? `<div class="paper"><h3>New access codes — copy or download now</h3><p class="note">The document contains voter name, matric number, and code only. WhatsApp messages are sent separately from this page; keep the document private.</p><button class="btn small" onclick="downloadVoterCodeDocument()">Download voter codes document (.rtf)</button>${generatedVoterCodes.map(entry => {
+        const details = voterRows.find(v => v.matric === entry.matric);
+        return `<div class="row"><span><b>${esc(details && details.name || entry.matric)}</b><br><span class="note">${esc(entry.matric)}</span></span><code>${esc(entry.access_code)}</code></div>`;
+      }).join('')}<button class="btn alt small" onclick="hideGeneratedVoterCodes()">Hide generated codes</button></div>` : ''}
     <label>Paste one voter per line: matric number, full name (name is optional)</label><textarea id="v-text" ${dis()}></textarea>
     <label>Or upload a CSV file</label><input type="file" accept=".csv,.txt" ${dis()} onchange="readCSV(this)">
     <button class="btn" ${dis()} onclick="addVoters()">Add to voter list</button>
@@ -726,10 +729,13 @@
       <label>Matric number<input type="text" id="edit-voter-matric" value="${esc(v.matric)}"></label>
       <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save voter details</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
+      <label>WhatsApp number with country code<input type="text" id="edit-voter-whatsapp" inputmode="tel" value="${esc(v.whatsapp_phone || '')}" placeholder="+2348012345678"></label>
+      <button class="btn alt small" onclick="saveVoterWhatsappPhone()">Save WhatsApp number</button>
+      ${whatsappStatusControl(v, i)}
       <p class="note">Only the code hash is stored. Replace a lost code; it cannot be viewed again here.</p>
       <button class="btn small" onclick="generateVoterAccessCode()">Generate &amp; save code</button>
       ${generatedVoterCode && generatedVoterCode.matric === v.matric ? `<p class="note">New code for ${esc(v.matric)}: <strong>${esc(generatedVoterCode.code)}</strong>. Copy it now and give it to the voter; it will not be shown again.</p>` : ''}
-    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit details/code</button></span></div>`).join('')}</div>`;
+    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> ${whatsappStatusControl(v, i)} <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit details/code</button></span></div>`).join('')}</div>`;
       if (tab === 'control') return `<div class="paper"><h2>Election controls</h2>
     <p>Voting is <span class="status ${votingOpen() ? 'open' : 'closed'}">${votingOpen() ? 'open' : 'closed'}</span> · Turnout ${voterRows.filter(v => v.voted).length} of ${voterRows.length}</p>
     <button class="btn" onclick="upd({open:${!S.open}},'${S.open ? 'Closed' : 'Opened'} voting')">${S.open ? (votingOpen() ? 'Close voting' : 'Disable voting') : 'Open voting'}</button>
@@ -813,6 +819,33 @@
         render();
       }
     }
+    async function saveVoterWhatsappPhone() {
+      const matric = $('edit-voter-matric').value.trim();
+      const phone = $('edit-voter-whatsapp').value.trim();
+      const digits = phone.replace(/[^0-9]/g, '');
+      if (!matric) { msg = 'Save the voter details first.'; ok = false; return render(); }
+      if (phone && (!/^\+?[0-9][0-9 ().-]*$/.test(phone) || digits.length < 8 || digits.length > 15)) {
+        msg = 'Enter a valid WhatsApp number with its country code.';
+        ok = false;
+        return render();
+      }
+      const { data, error } = await sb.rpc('set_voter_whatsapp_phone', { p_matric: matric, p_phone: phone });
+      if (error || data !== 'ok') {
+        const reasons = { unauthorized: 'Only committee members can save WhatsApp numbers.', unknown: 'Save this voter before adding a WhatsApp number.', invalid: 'Enter a valid WhatsApp number with its country code.' };
+        msg = 'WhatsApp number not saved: ' + (error ? error.message : reasons[data] || data || 'Unknown error.');
+        ok = false;
+        return render();
+      }
+      const voterDetails = voterRows.find(v => v.matric === matric);
+      if (voterDetails) {
+        if (String(voterDetails.whatsapp_phone || '') !== (digits || '')) voterDetails.whatsapp_sent_at = null;
+        voterDetails.whatsapp_phone = digits || null;
+      }
+      await logAct('Updated WhatsApp number for ' + matric);
+      msg = 'WhatsApp number saved.';
+      ok = true;
+      render();
+    }
     async function persistVoterAccessCode(matric, code) {
       const { data, error } = await sb.rpc('set_voter_access_code', { p_matric: matric, p_code: code });
       if (error || data !== 'ok') {
@@ -821,6 +854,8 @@
       }
       await logAct('Set or replaced voter access code for ' + matric);
       generatedVoterCodes = generatedVoterCodes.filter(entry => entry.matric !== matric);
+      const voterDetails = voterRows.find(v => v.matric === matric);
+      if (voterDetails) voterDetails.whatsapp_sent_at = null;
       return { saved: true, data: 'ok', message: '' };
     }
     function newAccessCode() {
@@ -846,6 +881,8 @@
           const result = await persistVoterAccessCode(matric, code);
           if (result.saved) {
             generatedVoterCode = { matric, code };
+            generatedVoterCodes = generatedVoterCodes.filter(entry => entry.matric !== matric)
+              .concat({ matric, access_code: code });
             msg = 'Access code generated and saved.';
             ok = true;
             render();
@@ -902,7 +939,133 @@
     }
     function hideGeneratedVoterCodes() {
       generatedVoterCodes = [];
+      generatedVoterCode = null;
       render();
+    }
+    function whatsappAccessMessage(name, matric, code, portalUrl) {
+      return `Hello ${name || 'voter'}, your FUTES election ballot details are ready. Matric number: ${matric}. Your 6-digit access code is ${code}. Please keep it private and use it to open your ballot here: ${portalUrl}`;
+    }
+    function whatsappStatusControl(voterDetails, voterIndex) {
+      if (!voterDetails.whatsapp_phone) return '<span class="note">Add a WhatsApp number</span>';
+      if (voterDetails.whatsapp_sent_at) {
+        return `<button class="btn alt small" onclick="regenerateAndSendVoterWhatsApp(${voterIndex})">WhatsApp sent · click to resend</button>`;
+      }
+      const codeIndex = generatedVoterCodes.findIndex(entry => entry.matric === voterDetails.matric);
+      if (codeIndex >= 0) {
+        return `<button class="btn alt small" onclick="sendGeneratedCodeWhatsApp(${codeIndex})">Open WhatsApp to send</button> <button class="btn alt small" onclick="markVoterWhatsAppSent(${voterIndex})">Mark sent</button>`;
+      }
+      return `<button class="btn alt small" onclick="regenerateAndSendVoterWhatsApp(${voterIndex})">Generate code &amp; open WhatsApp</button>`;
+    }
+    function sendGeneratedCodeWhatsApp(index) {
+      const entry = generatedVoterCodes[index];
+      if (!entry) return;
+      const voterDetails = voterRows.find(v => v.matric === entry.matric);
+      const phone = String(voterDetails && voterDetails.whatsapp_phone || '').replace(/[^0-9]/g, '');
+      if (!phone) {
+        msg = 'Add and save this voter’s WhatsApp number with its country code first.';
+        ok = false;
+        return render();
+      }
+      const name = String(voterDetails && voterDetails.name || '').trim();
+      const portalUrl = window.location.origin + window.location.pathname;
+      const message = whatsappAccessMessage(name, entry.matric, entry.access_code, portalUrl);
+      window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
+      msg = 'WhatsApp opened with the voter’s details and code. Review the recipient, then press Send in WhatsApp.';
+      ok = true;
+      render();
+    }
+    async function markVoterWhatsAppSent(index) {
+      const voterDetails = voterRows[index];
+      if (!voterDetails || !generatedVoterCodes.some(entry => entry.matric === voterDetails.matric)) {
+        msg = 'Generate or open the WhatsApp message first.';
+        ok = false;
+        return render();
+      }
+      if (!confirm('Confirm that you pressed Send in WhatsApp for ' + voterDetails.matric + '?')) return;
+      const { data, error } = await sb.rpc('mark_voter_whatsapp_sent', { p_matric: voterDetails.matric });
+      if (error || data !== 'ok') {
+        const reasons = { unauthorized: 'Only committee members can mark messages as sent.', unknown: 'Voter not found.', no_phone: 'Save a WhatsApp number first.', no_code: 'Generate an access code first.' };
+        msg = 'WhatsApp status not saved: ' + (error ? error.message : reasons[data] || data || 'Unknown error.');
+        ok = false;
+        return render();
+      }
+      voterDetails.whatsapp_sent_at = new Date().toISOString();
+      await logAct('Marked WhatsApp access-code message sent to ' + voterDetails.matric);
+      msg = 'WhatsApp message marked as sent.';
+      ok = true;
+      render();
+    }
+    async function regenerateAndSendVoterWhatsApp(index) {
+      const voterDetails = voterRows[index];
+      if (!voterDetails || !voterDetails.whatsapp_phone) {
+        msg = 'Add and save this voter’s WhatsApp number first.';
+        ok = false;
+        return render();
+      }
+      if (!confirm('Generate a new 6-digit code and open WhatsApp? This replaces the voter’s current code. After sending, return here and mark the message as sent.')) return;
+      const waWindow = window.open('about:blank', '_blank');
+      if (!waWindow) {
+        msg = 'Allow pop-ups to open WhatsApp from the portal.';
+        ok = false;
+        return render();
+      }
+      waWindow.opener = null;
+      try {
+        const { data, error } = await sb.rpc('regenerate_voter_access_code', { p_matric: voterDetails.matric });
+        if (error || !data || !data.length) {
+          waWindow.close();
+          msg = 'Could not regenerate the code: ' + (error ? error.message : 'No code was returned.');
+          ok = false;
+          return render();
+        }
+        const entry = data[0];
+        generatedVoterCodes = generatedVoterCodes.filter(code => code.matric !== voterDetails.matric)
+          .concat({ matric: entry.matric, access_code: entry.access_code });
+        generatedVoterCode = { matric: entry.matric, code: entry.access_code };
+        voterDetails.whatsapp_sent_at = null;
+        const phone = String(voterDetails.whatsapp_phone).replace(/[^0-9]/g, '');
+        const portalUrl = window.location.origin + window.location.pathname;
+        const message = whatsappAccessMessage(voterDetails.name, entry.matric, entry.access_code, portalUrl);
+        waWindow.location.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);
+        await logAct('Regenerated access code and opened WhatsApp for ' + entry.matric);
+        msg = 'WhatsApp opened with a new code. Review the recipient, press Send, then mark the message as sent here.';
+        ok = true;
+        render();
+      } catch (error) {
+        waWindow.close();
+        msg = 'Could not prepare the WhatsApp message: ' + (error instanceof Error ? error.message : 'Unexpected error.');
+        ok = false;
+        render();
+      }
+    }
+    function rtfEscape(value) {
+      return String(value)
+        .replace(/\\/g, '\\\\')
+        .replace(/{/g, '\\{')
+        .replace(/}/g, '\\}')
+        .replace(/\r\n?|\n/g, '\\line ')
+        .replace(/[^\x20-\x7E]/g, character => {
+          const code = character.charCodeAt(0);
+          return '\\u' + (code > 32767 ? code - 65536 : code) + '?';
+        });
+    }
+    function downloadVoterCodeDocument() {
+      if (!generatedVoterCodes.length) return;
+      const sections = generatedVoterCodes.map(entry => {
+        const voterDetails = voterRows.find(v => v.matric === entry.matric);
+        const name = String(voterDetails && voterDetails.name || '').trim();
+        return `\\b ${rtfEscape(name || 'Voter')} \\b0\\par Name: ${rtfEscape(name)}\\par Matric number: ${rtfEscape(entry.matric)}\\par Access code: ${rtfEscape(entry.access_code)}\\par\\par`;
+      }).join('');
+      const documentText = `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}\\viewkind4\\uc1\\pard\\f0\\fs24\\b FUTES Election Voter Access Codes\\b0\\par\\par Keep this document private. It contains voter access codes.\\par\\par ${sections}}`;
+      const blob = new Blob([documentText], { type: 'application/rtf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'FUTES-voter-access-codes.rtf';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     const clearVoters = () => confirm('Delete the whole voter list?') && act(sb.from('voters').delete().neq('matric', ''), 'Cleared the voter list');
     const resetElection = () => confirm('This deletes every vote and lets all voters vote again. Continue?') && act(sb.rpc('reset_election'), 'Cleared all votes and reset voters');
