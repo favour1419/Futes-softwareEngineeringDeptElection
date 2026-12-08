@@ -403,6 +403,15 @@
       grid-column: 1 / -1
     }
 
+    .wa-voter-card {
+      padding: 14px 0;
+      border-bottom: 1px solid var(--line)
+    }
+
+    .wa-voter-card .row {
+      border-bottom: 0
+    }
+
     @media (max-width: 520px) {
       .voter-edit {
         grid-template-columns: 1fr
@@ -521,7 +530,7 @@
        ============================================================ */
     let S = {}, posts = [], cands = [], user = null, isAdmin = false, locked = false;
     let view = 'home', tab = 'settings', voter = '', voterName = '', picks = {}, msg = '', ok = false, photo = '', logoNew = null;
-    let editingPostId = null, editingCandId = null, editingCandPhoto = null, editingVoterMatric = null, generatedVoterCode = null, accessCodeSaving = false;
+    let editingPostId = null, editingCandId = null, editingCandPhoto = null, editingVoterMatric = null, accessCodeSaving = false;
     let res = [], voterRows = [], logRows = [], nVotes = 0, generatedVoterCodes = [], bulkCodesGenerating = false;
 
     function go(v) { view = v; msg = ''; voter = ''; picks = {}; if (v === 'results') loadResults(); render(); window.scrollTo(0, 0); }
@@ -658,7 +667,7 @@
     <label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password">
     <button class="btn full" onclick="adminLogin()">Sign in</button>
     <p class="note">To reset a committee password, use the Supabase dashboard.</p><div class="msg">${esc(msg)}</div></div>`;
-      const names = { settings: 'Settings', posts: 'Posts', cands: 'Candidates', voters: 'Voters', control: 'Election', log: 'Log', account: 'Account' };
+      const names = { settings: 'Settings', posts: 'Posts', cands: 'Candidates', voters: 'Voters', codes: 'Access codes', whatsapp: 'WhatsApp', control: 'Election', log: 'Log', account: 'Account' };
       return `<div class="tabs">${Object.keys(names).map(k => `<button class="${tab === k ? 'on' : ''}" onclick="tab='${k}';msg='';render()">${names[k]}</button>`).join('')}</div>${adminTab()}`;
     }
     async function adminLogin() {
@@ -712,15 +721,9 @@
       <div class="photo-edit">${c.photo ? `<img class="pic" src="${c.photo}" alt="Current candidate photo">` : `<div class="pic">${esc(initials(c.name))}</div>`}<label>Replace photo (optional)<input type="file" accept="image/*" onchange="readImg(this,600,720,true,d=>editingCandPhoto=d)"><span class="note">Current photo stays unless you choose a replacement.</span></label></div>
       <div><button class="btn small" ${dis()} onclick="saveCand('${c.id}')">Save</button> <button class="btn alt small" onclick="cancelCandEdit()">Cancel</button></div>
     </div>` : ''}`).join('')).join('')}</div>`;
-      if (tab === 'voters') return `<div class="paper"><h2>Voter list</h2>
-    <p class="note">You can correct voter details at any time. Adding or removing voters is disabled once voting opens or votes are cast; corrections do not change whether a voter has voted.</p>
+      if (tab === 'voters') return `<div class="paper"><h2>Voter details</h2>
+    <p class="note">Add voters here and edit their names or matric numbers. Manage access codes in <b>Access codes</b> and numbers/messages in <b>WhatsApp</b>.</p>
     <p class="note">${voterRows.length} registered, ${voterRows.filter(v => v.voted).length} voted.</p>
-    <p class="note">Bulk generation creates codes only for voters without one; existing codes are skipped. To replace a lost code, edit that voter.</p>
-    <button class="btn" ${bulkCodesGenerating ? 'disabled' : ''} onclick="generateMissingVoterAccessCodes()">${bulkCodesGenerating ? 'Generating codes…' : 'Generate codes for voters without codes'}</button>
-    ${generatedVoterCodes.length ? `<div class="paper"><h3>New access codes — copy or download now</h3><p class="note">The document contains voter name, matric number, and code only. WhatsApp messages are sent separately from this page; keep the document private.</p><button class="btn small" onclick="downloadVoterCodeDocument()">Download voter codes document (.rtf)</button>${generatedVoterCodes.map(entry => {
-        const details = voterRows.find(v => v.matric === entry.matric);
-        return `<div class="row"><span><b>${esc(details && details.name || entry.matric)}</b><br><span class="note">${esc(entry.matric)}</span></span><code>${esc(entry.access_code)}</code></div>`;
-      }).join('')}<button class="btn alt small" onclick="hideGeneratedVoterCodes()">Hide generated codes</button></div>` : ''}
     <label>Paste one voter per line: matric number, full name (name is optional)</label><textarea id="v-text" ${dis()}></textarea>
     <label>Or upload a CSV file</label><input type="file" accept=".csv,.txt" ${dis()} onchange="readCSV(this)">
     <button class="btn" ${dis()} onclick="addVoters()">Add to voter list</button>
@@ -729,13 +732,28 @@
       <label>Matric number<input type="text" id="edit-voter-matric" value="${esc(v.matric)}"></label>
       <label>Full name<input type="text" id="edit-voter-name" value="${esc(v.name)}"></label>
       <div class="actions"><button class="btn small" onclick="saveVoter()">Save voter details</button> <button class="btn alt small" onclick="cancelVoterEdit()">Cancel</button></div>
-      <label>WhatsApp number with country code<input type="text" id="edit-voter-whatsapp" inputmode="tel" value="${esc(v.whatsapp_phone || '')}" placeholder="+2348012345678"></label>
-      <button class="btn alt small" onclick="saveVoterWhatsappPhone()">Save WhatsApp number</button>
+    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit voter</button></span></div>`).join('')}</div>`;
+      if (tab === 'codes') return `<div class="paper"><h2>Voter access codes</h2>
+    <p class="note">Generate a random 6-digit code for voters who do not already have one. To replace a lost code, use the action beside that voter; the old code will stop working.</p>
+    <button class="btn" ${bulkCodesGenerating ? 'disabled' : ''} onclick="generateMissingVoterAccessCodes()">${bulkCodesGenerating ? 'Generating codes…' : 'Generate codes for voters without codes'}</button>
+    ${generatedVoterCodes.length ? `<div class="paper"><h3>Codes generated this session</h3><p class="note">Download contains only each voter’s name, matric number, and access code. Keep the document private.</p><button class="btn small" onclick="downloadVoterCodeDocument()">Download voter codes document (.rtf)</button>${generatedVoterCodes.map(entry => {
+        const details = voterRows.find(v => v.matric === entry.matric);
+        return `<div class="row"><span><b>${esc(details && details.name || entry.matric)}</b><br><span class="note">${esc(entry.matric)}</span></span><code>${esc(entry.access_code)}</code></div>`;
+      }).join('')}<button class="btn alt small" onclick="hideGeneratedVoterCodes()">Hide generated codes</button></div>` : ''}
+    <h3>Generate or replace one voter’s code</h3>
+    ${voterRows.map((v, i) => `<div class="row"><span><b>${esc(v.name || v.matric)}</b><br><span class="note">${esc(v.matric)}</span></span><button class="btn alt small" onclick="generateVoterAccessCodeForVoter(${i})">Generate / replace code</button></div>`).join('') || '<p class="note">No voters are registered.</p>'}${m}</div>`;
+      if (tab === 'whatsapp') return `<div class="paper"><h2>WhatsApp messages</h2>
+    <p class="note">Enter each Nigerian number in local format (for example 08012345678). The portal adds Nigeria’s country code. Open the prefilled WhatsApp message, press Send, then return here and mark it sent. Resending creates a new code and invalidates the old one. The voter codes document does not contain WhatsApp messages.</p>${m}
+    ${voterRows.map((v, i) => {
+        const code = generatedVoterCodes.find(entry => entry.matric === v.matric);
+        const preview = code ? whatsappAccessMessage(v.name, v.matric, code.access_code, window.location.origin + window.location.pathname) : '';
+        return `<div class="wa-voter-card"><div class="row"><span><b>${esc(v.name || v.matric)}</b><br><span class="note">Matric: ${esc(v.matric)} · ${v.voted ? 'Voted' : 'Not yet'}</span></span>${v.whatsapp_sent_at ? '<span class="status open">Message sent</span>' : '<span class="status closed">Not marked sent</span>'}</div>
+      <label>WhatsApp number (Nigeria)</label><input type="text" id="edit-voter-whatsapp-${i}" inputmode="tel" value="${esc(nigeriaLocalNumber(v.whatsapp_phone || ''))}" placeholder="08012345678">
+      <button class="btn alt small" onclick="saveVoterWhatsappPhone(${i})">Save WhatsApp number</button>
+      ${preview ? `<p class="note">Message preview: ${esc(preview)}</p>` : ''}
       ${whatsappStatusControl(v, i)}
-      <p class="note">Only the code hash is stored. Replace a lost code; it cannot be viewed again here.</p>
-      <button class="btn small" onclick="generateVoterAccessCode()">Generate &amp; save code</button>
-      ${generatedVoterCode && generatedVoterCode.matric === v.matric ? `<p class="note">New code for ${esc(v.matric)}: <strong>${esc(generatedVoterCode.code)}</strong>. Copy it now and give it to the voter; it will not be shown again.</p>` : ''}
-    </div>` : `<div class="row"><span>${esc(v.matric)}${v.name ? ' <span class="note">' + esc(v.name) + '</span>' : ''}</span><span><span class="note">${v.voted ? 'Voted' : 'Not yet'}</span> ${whatsappStatusControl(v, i)} <button class="btn alt small" onclick="beginVoterEdit(${i})">Edit details/code</button></span></div>`).join('')}</div>`;
+    </div>`;
+      }).join('') || '<p class="note">No voters are registered.</p>'}</div>`;
       if (tab === 'control') return `<div class="paper"><h2>Election controls</h2>
     <p>Voting is <span class="status ${votingOpen() ? 'open' : 'closed'}">${votingOpen() ? 'open' : 'closed'}</span> · Turnout ${voterRows.filter(v => v.voted).length} of ${voterRows.length}</p>
     <button class="btn" onclick="upd({open:${!S.open}},'${S.open ? 'Closed' : 'Opened'} voting')">${S.open ? (votingOpen() ? 'Close voting' : 'Disable voting') : 'Open voting'}</button>
@@ -802,12 +820,10 @@
     }
     function beginVoterEdit(index) {
       editingVoterMatric = voterRows[index].matric;
-      generatedVoterCode = null;
       render();
     }
     function cancelVoterEdit() {
       editingVoterMatric = null;
-      generatedVoterCode = null;
       render();
     }
     async function saveVoter() {
@@ -819,28 +835,41 @@
         render();
       }
     }
-    async function saveVoterWhatsappPhone() {
-      const matric = $('edit-voter-matric').value.trim();
-      const phone = $('edit-voter-whatsapp').value.trim();
-      const digits = phone.replace(/[^0-9]/g, '');
-      if (!matric) { msg = 'Save the voter details first.'; ok = false; return render(); }
-      if (phone && (!/^\+?[0-9][0-9 ().-]*$/.test(phone) || digits.length < 8 || digits.length > 15)) {
-        msg = 'Enter a valid WhatsApp number with its country code.';
+    function normalizeNigeriaWhatsAppNumber(value) {
+      const digits = String(value || '').replace(/[^0-9]/g, '');
+      if (digits.length === 11 && digits[0] === '0') return '234' + digits.slice(1);
+      if (digits.length === 10) return '234' + digits;
+      if (digits.length === 14 && digits.indexOf('2340') === 0) return '234' + digits.slice(4);
+      if (digits.length === 13 && digits.indexOf('234') === 0) return digits;
+      return '';
+    }
+    function nigeriaLocalNumber(value) {
+      const digits = String(value || '').replace(/[^0-9]/g, '');
+      if (digits.length === 14 && digits.indexOf('2340') === 0) return '0' + digits.slice(4);
+      if (digits.length === 13 && digits.indexOf('234') === 0) return '0' + digits.slice(3);
+      if (digits.length === 10) return '0' + digits;
+      return digits;
+    }
+    async function saveVoterWhatsappPhone(index) {
+      const voterDetails = voterRows[index];
+      if (!voterDetails) return;
+      const matric = voterDetails.matric;
+      const phone = $('edit-voter-whatsapp-' + index).value.trim();
+      const normalizedPhone = normalizeNigeriaWhatsAppNumber(phone);
+      if (phone && (!/^\+?[0-9][0-9 ().-]*$/.test(phone) || !normalizedPhone)) {
+        msg = 'Enter a valid Nigerian number, such as 08012345678.';
         ok = false;
         return render();
       }
       const { data, error } = await sb.rpc('set_voter_whatsapp_phone', { p_matric: matric, p_phone: phone });
       if (error || data !== 'ok') {
-        const reasons = { unauthorized: 'Only committee members can save WhatsApp numbers.', unknown: 'Save this voter before adding a WhatsApp number.', invalid: 'Enter a valid WhatsApp number with its country code.' };
+        const reasons = { unauthorized: 'Only committee members can save WhatsApp numbers.', unknown: 'Save this voter before adding a WhatsApp number.', invalid: 'Enter a valid Nigerian number, such as 08012345678.' };
         msg = 'WhatsApp number not saved: ' + (error ? error.message : reasons[data] || data || 'Unknown error.');
         ok = false;
         return render();
       }
-      const voterDetails = voterRows.find(v => v.matric === matric);
-      if (voterDetails) {
-        if (String(voterDetails.whatsapp_phone || '') !== (digits || '')) voterDetails.whatsapp_sent_at = null;
-        voterDetails.whatsapp_phone = digits || null;
-      }
+      if (String(voterDetails.whatsapp_phone || '') !== normalizedPhone) voterDetails.whatsapp_sent_at = null;
+      voterDetails.whatsapp_phone = normalizedPhone || null;
       await logAct('Updated WhatsApp number for ' + matric);
       msg = 'WhatsApp number saved.';
       ok = true;
@@ -870,9 +899,11 @@
       }
       return code;
     }
-    async function generateVoterAccessCode() {
-      const matric = $('edit-voter-matric').value.trim();
-      if (!matric) { msg = 'Enter a matric number.'; ok = false; return render(); }
+    async function generateVoterAccessCodeForVoter(index) {
+      const voterDetails = voterRows[index];
+      if (!voterDetails) return;
+      const matric = voterDetails.matric;
+      if (!confirm('Generate a new 6-digit code for ' + matric + '? This replaces any current code.')) return;
       if (accessCodeSaving) return;
       accessCodeSaving = true;
       try {
@@ -880,7 +911,6 @@
           const code = newAccessCode();
           const result = await persistVoterAccessCode(matric, code);
           if (result.saved) {
-            generatedVoterCode = { matric, code };
             generatedVoterCodes = generatedVoterCodes.filter(entry => entry.matric !== matric)
               .concat({ matric, access_code: code });
             msg = 'Access code generated and saved.';
@@ -939,7 +969,6 @@
     }
     function hideGeneratedVoterCodes() {
       generatedVoterCodes = [];
-      generatedVoterCode = null;
       render();
     }
     function whatsappAccessMessage(name, matric, code, portalUrl) {
@@ -960,9 +989,9 @@
       const entry = generatedVoterCodes[index];
       if (!entry) return;
       const voterDetails = voterRows.find(v => v.matric === entry.matric);
-      const phone = String(voterDetails && voterDetails.whatsapp_phone || '').replace(/[^0-9]/g, '');
+      const phone = normalizeNigeriaWhatsAppNumber(voterDetails && voterDetails.whatsapp_phone);
       if (!phone) {
-        msg = 'Add and save this voter’s WhatsApp number with its country code first.';
+        msg = 'Add and save this voter’s Nigerian WhatsApp number first.';
         ok = false;
         return render();
       }
@@ -998,7 +1027,7 @@
     async function regenerateAndSendVoterWhatsApp(index) {
       const voterDetails = voterRows[index];
       if (!voterDetails || !voterDetails.whatsapp_phone) {
-        msg = 'Add and save this voter’s WhatsApp number first.';
+        msg = 'Add and save this voter’s Nigerian WhatsApp number first.';
         ok = false;
         return render();
       }
@@ -1021,9 +1050,8 @@
         const entry = data[0];
         generatedVoterCodes = generatedVoterCodes.filter(code => code.matric !== voterDetails.matric)
           .concat({ matric: entry.matric, access_code: entry.access_code });
-        generatedVoterCode = { matric: entry.matric, code: entry.access_code };
         voterDetails.whatsapp_sent_at = null;
-        const phone = String(voterDetails.whatsapp_phone).replace(/[^0-9]/g, '');
+        const phone = normalizeNigeriaWhatsAppNumber(voterDetails.whatsapp_phone);
         const portalUrl = window.location.origin + window.location.pathname;
         const message = whatsappAccessMessage(voterDetails.name, entry.matric, entry.access_code, portalUrl);
         waWindow.location.href = 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message);

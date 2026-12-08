@@ -140,6 +140,7 @@ set search_path = public
 as $$
 declare
   normalized_matric text := trim(p_matric);
+  raw_phone text := trim(coalesce(p_phone, ''));
   normalized_phone text := regexp_replace(trim(coalesce(p_phone, '')), '[^0-9]', '', 'g');
 begin
   if auth.uid() is null or not exists (
@@ -151,12 +152,21 @@ begin
   if normalized_matric is null or normalized_matric = '' then
     return 'unknown';
   end if;
-  if trim(coalesce(p_phone, '')) <> '' and (
-    p_phone !~ '^\+?[0-9][0-9 ().-]*$'
-    or length(normalized_phone) < 8
-    or length(normalized_phone) > 15
-  ) then
+  if raw_phone <> '' and p_phone !~ '^\+?[0-9][0-9 ().-]*$' then
     return 'invalid';
+  end if;
+  if raw_phone <> '' then
+    if length(normalized_phone) = 11 and left(normalized_phone, 1) = '0' then
+      normalized_phone := '234' || substring(normalized_phone from 2);
+    elsif length(normalized_phone) = 10 then
+      normalized_phone := '234' || normalized_phone;
+    elsif length(normalized_phone) = 14 and left(normalized_phone, 4) = '2340' then
+      normalized_phone := '234' || substring(normalized_phone from 5);
+    elsif length(normalized_phone) = 13 and left(normalized_phone, 3) = '234' then
+      null;
+    else
+      return 'invalid';
+    end if;
   end if;
   if not exists (select 1 from public.voters where matric = normalized_matric) then
     return 'unknown';
